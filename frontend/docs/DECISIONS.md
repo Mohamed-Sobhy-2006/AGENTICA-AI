@@ -15,7 +15,57 @@
 
 ## 4. Token Validation Script (`pnpm check:tokens`) vs. CI Independence
 - **Decision:** `pnpm check:tokens` (`scripts/check-tokens.mjs`) is a **manual local developer check**, not a CI dependency. When `AGENTICA_VALIDATOR_PATH` is set locally, it runs `validate-tokens.py --scan-src` against `frontend/src`; when unset, it prints the expected local command and exits `0`.
-- **Reason:** `agentica-handoff/` lives outside the `AGENTICA-AI/` Git repository. For CI-safe regression coverage without copying `design-tokens.json` into `src/`, `src/App.test.tsx` asserts all 7 documented `layout.*` constants and `icon.*` scales directly in Vitest, while `eslint-rules/no-hardcoded-hex.js` enforces token color hygiene during `pnpm lint`.
+- **Reason:** `agentica-handoff/` lives outside the `AGENTICA-AI/` Git repository, so CI must not read it.
+- **Layout parity (CI-safe):** `src/design/design-tokens.snapshot.json` is a copy of `exports/design-tokens.json` (Design System pack `v1.2.3`), and `src/design/layout-parity.test.ts` asserts every value in `LAYOUT_TOKENS` equals its `layout.*` token in that snapshot (fails on a missing key or a different value). Snapshot SHA-256: `42D0C054D8126B09CEC7E46C51AF6FCF68F6133C74CE024CBA796502AD2AE7E3`. Re-copy and re-hash when the pack version changes.
+- **Icon scales:** `icon.*` values are NOT in `design-tokens.json`; they come from `07_Iconography_System.md` §2. The assertions in `src/App.test.tsx` for `ICON_TOKENS`, `ICON_SIZE_PX`, and `ICON_STROKE_WIDTH` are a hand-written regression check against that document, not a parity check.
+- `eslint-rules/no-hardcoded-hex.js` enforces token color hygiene during `pnpm lint`.
 
 ## 5. Form Controller Library Lock
-- **Decision:** `"Form library: react-hook-form + @hookform/resolvers — approved by P5 Lead (2026-11-29)."` Retained in `package.json` alongside `zod` for upcoming Phase B/C authentication and upload forms.
+- **Decision:** `"Form library: react-hook-form + @hookform/resolvers — approved by P5 Lead."` Retained in `package.json` alongside `zod` for upcoming Phase C authentication and upload forms.
+- **Approval date/reference:** 2026-12-01 — approved by P5 Lead (Maisoun). (A previous revision of this file stated `2026-11-29`; that was the date of the task, not a recorded approval, and was removed.)
+
+## 6. Phase B Contract Discrepancies & Adapter Reconciliations (`Plan` vs. `docs/CONTRACTS.md`)
+`docs/CONTRACTS.md` is owned by the backend/contract owners and is **not** edited by P5. All compatibility handling lives only in `src/services/*` adapters and `src/types/contracts.ts`; UI components consume the normalized types and never branch on temporary values.
+
+Legend: **Source-confirmed** = stated in `Agentica_Phase1_Plan.pdf` (Plan). **TEMPORARY** = compatibility alternative taken only from `docs/CONTRACTS.md` / backend code, awaiting owner confirmation, to be removed once settled.
+
+### 6.1 Error envelope
+| Shape | Status | Source | Owner to confirm |
+|---|---|---|---|
+| `{ error: { code, message } }` | Source-confirmed | Plan p. 11 | — |
+| `{ error_code, message, details?, timestamp? }` | TEMPORARY | `docs/CONTRACTS.md` L78–83 | P1/P4 (backend error handler) |
+| `{ detail: string \| [{ msg }] }` | TEMPORARY | FastAPI default | P1/P4 |
+
+`normalizeApiError()` (`src/services/api.ts`) normalizes all of these plus network/timeout/Zod v4 (`error.issues`) failures to `{ code, message, status }`.
+
+### 6.2 `DocumentType` enum (union kept; adapters only)
+| Value | Status | Source | Owner to confirm |
+|---|---|---|---|
+| `invoice`, `email` | Source-confirmed | Plan p. 10 (also CONTRACTS.md L14) | — |
+| `resume`, `other` | Source-confirmed | Plan p. 10 | — |
+| `cv` | TEMPORARY | `docs/CONTRACTS.md` L14 only | P4 (DocAI) / P1 |
+| `generic` | TEMPORARY | `docs/CONTRACTS.md` L14 only | P4 (DocAI) / P1 |
+
+UI logic must not branch on `cv` / `generic`. Only `adaptAgentResponse()` maps them (to infer `agent`).
+
+### 6.3 Upload response (`POST /documents/upload`)
+- **Source-confirmed:** Plan p. 11 `AgentResponse` `{ document_id, document_type, agent, result, validation, confidence }`, validated as-is. `validation.needs_review` is **backend-owned** (Plan pp. 14, 23) and is never recomputed for this shape.
+- **TEMPORARY (owner: P1/P3/P4):** `docs/CONTRACTS.md` `DocumentResult` (`doc_type`, `structured_data`, `confidence_score`; no `needs_review`, no `agent`). Only for this legacy shape, `needs_review = confidence < appConfig.reviewThreshold` (env-configurable; `0.7` is only the config default, never hardcoded in the adapter) and `agent` is inferred from `doc_type`. Both are client-side stand-ins, not backend behavior.
+
+### 6.4 RAG query sources (`POST /query`)
+- **Source-confirmed:** Plan p. 11 `sources: [{ doc, chunk_id: string, score }]`.
+- **TEMPORARY (owner: P2/P3):** `source_document` / `source` (string) and numeric `chunk_id` from `docs/CONTRACTS.md` / `rag/retriever.py`. `adaptQueryResponse()` maps them to `doc` and stringifies `chunk_id`.
+
+### 6.5 Authentication (`POST /auth/login`)
+- **Source-confirmed:** Plan `T16` (p. 30): JWT login, roles `admin | finance | hr | employee`; the login stub is described near p. 20. (A previous revision cited `T9`; in the Plan T9 is "FastAPI POC + DB", so that label was removed. Verify the exact page when P1/P4 confirm the response body.)
+- **Open (owner: P1/P4):** the exact response body is not in `docs/CONTRACTS.md`. The frontend expects `{ access_token, token_type, user: { id, email, name, role, department? } }`.
+- **Trust rule:** user identity is taken **only** from the server's `user` object. The JWT payload is **never decoded** client-side (an unverified payload is not trusted identity). If `user` is missing, login fails with `INVALID_LOGIN_RESPONSE`. A `GET /auth/me`-style endpoint is **not** assumed; if the backend wants token-only login, the owners must define one.
+
+### 6.6 User-scoped `ResultContext` isolation
+Persisted `sessionStorage` results (`agentica.latest.result`) bind `ownerUserId: user.id`. Logout, a `401`, or authenticating as a different user purges the stored result and revokes any active `URL.createObjectURL` preview, so one user's result is never exposed to another in the same browser session.
+
+## 7. Phase 1 Navigation & Sidebar Width
+- **Navigation (4 items, in order):** `Dashboard` → `/dashboard`, `Upload` → `/upload`, `Results` → `/results`, `Chat` → `/chat`. Basis: `21_Phase1_Agentica_Overrides.md` §5 (Phase 1 pages `Dashboard`, `Upload`, `Result`, `Chat`; "route path strings … are frontend choices") and the P5 Lead's approved naming. `10_Navigation_and_Interaction.md` L9 labels the same item `Documents` (Upload); that is the full-platform target nav and is **not** used in Phase 1. Open nit: Overrides §5 table says `Result` (singular) while the approved label/route is `Results`; kept as approved.
+- **Sidebar width:** `256px` at `>= 1280px` (`layout.sidebarWidth`, `xl:w-sidebar`), `240px` at `1024–1279px` (`layout.sidebarCompactWidth`, `w-[240px]`), `72px` collapsed, `280px` off-canvas drawer below `1024px`. This matches `04_Spacing_Layout_and_Grid.md` §2 and `14_Responsive_Design.md` §2; the "256px/240px" in the Phase B report was two breakpoints, not a discrepancy.
+- **Open (token hygiene):** the `240px` rail is written as the arbitrary class `w-[240px]` although `layout.sidebarCompactWidth` exists; map it to a theme utility. The `280px` off-canvas drawer width has no token or source in the Design System pack: it is a TEMPORARY implementation choice until a source or token is added.
+- **Not covered by tests:** the 256 → 240 → 72 → drawer width switches depend on CSS media queries, which jsdom does not evaluate. They must be checked manually or with a real-browser test (Phase C).
