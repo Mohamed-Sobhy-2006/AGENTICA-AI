@@ -1,6 +1,5 @@
 import { MotionConfig } from "framer-motion";
-import { ArrowRight } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -10,14 +9,11 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
-import { Alert } from "@/components/ui/Alert";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
@@ -26,9 +22,8 @@ import { AuthProvider } from "@/context/AuthContext";
 import { useAuth } from "@/context/auth-context";
 import { ResultProvider } from "@/context/ResultContext";
 import { useResult } from "@/context/result-context";
+import { LoginPage } from "@/features/auth/LoginPage";
 import { appConfig } from "@/lib/config";
-import { MOCK_DEMO_CREDENTIALS } from "@/services/mocks";
-import type { NormalizedApiError } from "@/types/contracts";
 
 function RequireAuth({ children }: { readonly children: ReactNode }) {
   const { isAuthenticated } = useAuth();
@@ -45,124 +40,6 @@ function RequireAuth({ children }: { readonly children: ReactNode }) {
   }
 
   return <>{children}</>;
-}
-
-interface PlaceholderRouteProps {
-  readonly useMock: boolean;
-}
-
-function LoginPlaceholderView({ useMock }: PlaceholderRouteProps) {
-  const { isAuthenticated, isSubmitting, login } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [authError, setAuthError] = useState<string | null>(null);
-
-  const stateRecord =
-    typeof location.state === "object" && location.state !== null
-      ? (location.state as { from?: string })
-      : {};
-  const redirectTarget =
-    typeof stateRecord.from === "string" &&
-    stateRecord.from.startsWith("/") &&
-    stateRecord.from !== "/login"
-      ? stateRecord.from
-      : "/dashboard";
-
-  if (isAuthenticated) {
-    return <Navigate to={redirectTarget} replace />;
-  }
-
-  async function handleDevMockSignIn() {
-    setAuthError(null);
-    try {
-      await login(MOCK_DEMO_CREDENTIALS);
-      navigate(redirectTarget, { replace: true });
-    } catch (err) {
-      const normalized = err as NormalizedApiError;
-      setAuthError(normalized.message ?? "Unable to sign in.");
-    }
-  }
-
-  return (
-    <div className="flex min-h-screen flex-col bg-surface-app font-sans text-fg-primary">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-70 focus:rounded-md focus:bg-navy-900 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-fg-inverse focus:ring-2 focus:ring-border-token-focus-dark"
-      >
-        Skip to main content
-      </a>
-
-      <header className="flex h-16 items-center justify-between border-b border-border-token-dark bg-surface-sidebar px-6">
-        <span className="font-display text-lg font-semibold text-fg-inverse">
-          Agentica
-        </span>
-        {useMock ? (
-          <Badge variant="warning" role="status" dot>
-            Mock data
-          </Badge>
-        ) : null}
-      </header>
-
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-10 focus:outline-none"
-      >
-        <Card className="w-full">
-          <CardHeader>
-            <CardTitle as="h1" className="text-2xl">
-              Sign In
-            </CardTitle>
-            <CardDescription>
-              Authenticate to access the Agentica Multi-Agent AI Enterprise
-              Platform.
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent className="flex flex-col gap-4">
-            {authError ? (
-              <Alert
-                variant="error"
-                title="Authentication failed"
-                description={authError}
-              />
-            ) : null}
-
-            {useMock ? (
-              <Alert
-                variant="info"
-                role="note"
-                title="Development Mock Mode Active"
-                description="Sign in uses the standard AuthContext login and sessionStorage flow with simulated credentials."
-              />
-            ) : (
-              <Alert
-                variant="info"
-                role="note"
-                title="Phase B Shell Ready"
-                description="Full credential form UI is scheduled for Phase C."
-              />
-            )}
-          </CardContent>
-
-          {useMock ? (
-            <CardFooter className="justify-end">
-              <Button
-                variant="primary"
-                size="lg"
-                isLoading={isSubmitting}
-                onClick={() => void handleDevMockSignIn()}
-                rightIcon={<ArrowRight strokeWidth={1.75} className="h-4 w-4 rtl:rotate-180" />}
-                className="w-full"
-              >
-                Continue with Demo Account
-              </Button>
-            </CardFooter>
-          ) : null}
-        </Card>
-      </main>
-    </div>
-  );
 }
 
 function DashboardPlaceholderView() {
@@ -295,7 +172,7 @@ export function AppRoutes({
 }) {
   return (
     <Routes>
-      <Route path="/login" element={<LoginPlaceholderView useMock={useMock} />} />
+      <Route path="/login" element={<LoginPage useMock={useMock} />} />
       <Route
         element={
           <RequireAuth>
