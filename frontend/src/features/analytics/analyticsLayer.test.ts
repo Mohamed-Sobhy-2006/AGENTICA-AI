@@ -268,6 +268,8 @@ describe("Phase 1 Analytics Loader & Executive Selectors — Fault Isolation & N
     expect(gov.isComplete).toBe(false);
     expect(gov.schemaRejectedStatus).toBe("unavailable");
     expect(gov.totalSchemaRejectedRecords).toBeNull();
+    expect(gov.aboveCeilingWithheldCount).toBe(4);
+    expect(gov.aboveCeilingStatus).toBe("ready");
     expect(gov.unavailableModules).toEqual(["hr"]);
     expect(gov.aboveCeilingWithheldCount).toBe(4);
 
