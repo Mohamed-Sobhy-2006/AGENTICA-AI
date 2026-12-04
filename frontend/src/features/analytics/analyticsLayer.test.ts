@@ -323,6 +323,8 @@ describe("Phase 1 Analytics Loader & Executive Selectors — Fault Isolation & N
     expect(gov.isComplete).toBe(false);
     expect(gov.totalSchemaRejectedRecords).toBeNull();
     expect(gov.unavailableModules).toEqual(["finance"]);
+    expect(gov.aboveCeilingWithheldCount).toBe(4);
+    expect(gov.aboveCeilingStatus).toBe("ready");
 
     const roadmap = selectPhaseReadinessRoadmap(bundle);
     expect(roadmap.status).toBe("partial");
