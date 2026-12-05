@@ -220,7 +220,7 @@ export function AppShell({ useMock = appConfig.useMock }: AppShellProps = {}) {
         >
           <div
             aria-hidden="true"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-token-gold/40 bg-navy-800 font-sans text-xs font-semibold text-fg-inverse"
+            className="inline-flex h- w-8 shrink-0 items-center justify-center rounded-full border border-border-token-gold/40 bg-navy-800 font-sans text-xs font-semibold text-fg-inverse"
           >
             {getInitials(displayName)}
           </div>
@@ -263,14 +263,14 @@ export function AppShell({ useMock = appConfig.useMock }: AppShellProps = {}) {
       <aside
         aria-label="Primary navigation"
         className={cn(
-          "sticky top-0 z-30 hidden h-screen shrink-0 flex-col border-e border-border-token-dark bg-surface-sidebar transition-[width] duration-ag-normal lg:flex",
+          "sticky top-0 z-30 hidden h-screen shrink-0 flex-col overflow-hidden border-e border-border-token-dark bg-surface-sidebar transition-[width] duration-ag-normal lg:flex",
           collapsed ? "w-sidebar-collapsed" : "w-[240px] xl:w-sidebar",
         )}
       >
         <div
           className={cn(
             "flex h-header shrink-0 items-center border-b border-border-token-dark",
-            collapsed ? "justify-center px-2" : "px-5",
+            collapsed ? "justify-center px-2" : "ps-2 pe-2",
           )}
         >
           <Link
@@ -282,19 +282,43 @@ export function AppShell({ useMock = appConfig.useMock }: AppShellProps = {}) {
               <img
                 src="/assets/logos/logo-symbol.webp"
                 alt="Agentica"
-                className="h-8 w-auto object-contain"
+                className="h-10 w-auto object-contain"
               />
             ) : (
               <img
                 src="/assets/logos/logo-horizontal-dark.png"
                 alt="Agentica"
-                className="h-8 w-auto object-contain"
+                className="h-12 w-auto max-w-full object-contain"
               />
             )}
           </Link>
         </div>
 
         {renderNavLinks(collapsed)}
+
+        {!collapsed ? (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 260 90"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-x-0 bottom-14 h-24 w-full opacity-35"
+          >
+            <path
+              d="M0 72 C65 38, 130 88, 260 44"
+              fill="none"
+              stroke="var(--ag-color-brand-gold-500)"
+              strokeWidth="1.25"
+            />
+            <path
+              d="M0 82 C85 52, 155 92, 260 56"
+              fill="none"
+              stroke="var(--ag-color-brand-gold-500)"
+              strokeWidth="0.75"
+              strokeOpacity="0.6"
+            />
+          </svg>
+        ) : null}
+
         {renderProfileFooter(collapsed)}
       </aside>
 
@@ -330,7 +354,7 @@ export function AppShell({ useMock = appConfig.useMock }: AppShellProps = {}) {
                   <img
                     src="/assets/logos/logo-horizontal-dark.png"
                     alt="Agentica"
-                    className="h-7 w-auto object-contain"
+                    className="h-10 w-auto object-contain"
                   />
                 </Link>
                 <button

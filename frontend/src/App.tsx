@@ -1,22 +1,20 @@
 import { MotionConfig } from "framer-motion";
-import { type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import {
   BrowserRouter,
   Navigate,
   Route,
   Routes,
   useLocation,
-  useNavigate,
 } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
-import { Button } from "@/components/ui/Button";
 import {
   Card,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { Toaster } from "@/components/ui/Toaster";
 import { AuthProvider } from "@/context/AuthContext";
 import { useAuth } from "@/context/auth-context";
@@ -24,6 +22,10 @@ import { ResultProvider } from "@/context/ResultContext";
 import { useResult } from "@/context/result-context";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { appConfig } from "@/lib/config";
+
+const LazyAnalyticsShell = lazy(
+  () => import("@/features/analytics/components/AnalyticsShell"),
+);
 
 function RequireAuth({ children }: { readonly children: ReactNode }) {
   const { isAuthenticated } = useAuth();
@@ -42,44 +44,35 @@ function RequireAuth({ children }: { readonly children: ReactNode }) {
   return <>{children}</>;
 }
 
-function DashboardPlaceholderView() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-
+function DashboardRouteFallback() {
   return (
-    <section className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-display text-2xl font-semibold text-fg-primary">
-          Dashboard
-        </h1>
-        <p className="mt-1 font-sans text-[13px] text-fg-secondary">
-          Your AI workspace at a glance{user ? ` — ${user.name}` : ""}.
-        </p>
+    <section className="relative isolate flex flex-col gap-8 pb-8" aria-busy="true">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-14 bottom-0 z-0 bg-surface-app bg-cover bg-center bg-no-repeat md:top-[60px] lg:start-sidebar-collapsed lg:top-header"
+        style={{
+          backgroundImage: "url('/assets/backgrounds/dashboard-bg.webp')",
+        }}
+      />
+      <div className="relative z-10 flex flex-col gap-8">
+        <div>
+          <span className="font-sans text-xs font-semibold tracking-wider text-fg-muted uppercase">
+            Phase 1 Static Intelligence · Ceiling L1–L2
+          </span>
+          <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-fg-primary md:text-[28px]">
+            Dashboard
+          </h1>
+          <p className="mt-1 font-sans text-sm text-fg-secondary">
+            Loading Executive &amp; Departmental Intelligence...
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+          <Skeleton className="h-44 w-full rounded-xl" />
+          <Skeleton className="h-44 w-full rounded-xl" />
+          <Skeleton className="h-44 w-full rounded-xl" />
+          <Skeleton className="h-44 w-full rounded-xl" />
+        </div>
       </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Workspace Navigation Hub</CardTitle>
-          <CardDescription>
-            Phase B shell and route guards are active. Select a Phase 1 module
-            to continue.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-3">
-          {/* Buttons (not <Link><Button/></Link>): nested interactive content is
-              invalid HTML and creates two tab stops per action. Phase C replaces
-              these placeholders. */}
-          <Button variant="primary" onClick={() => navigate("/upload")}>
-            Upload Document
-          </Button>
-          <Button variant="outline" onClick={() => navigate("/results")}>
-            View Latest Results
-          </Button>
-          <Button variant="secondary" onClick={() => navigate("/chat")}>
-            Open AI Chat
-          </Button>
-        </CardContent>
-      </Card>
     </section>
   );
 }
@@ -181,7 +174,14 @@ export function AppRoutes({
         }
       >
         <Route index element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={<DashboardPlaceholderView />} />
+        <Route
+          path="/dashboard"
+          element={
+            <Suspense fallback={<DashboardRouteFallback />}>
+              <LazyAnalyticsShell />
+            </Suspense>
+          }
+        />
         <Route path="/upload" element={<UploadPlaceholderView />} />
         <Route path="/results" element={<ResultsPlaceholderView />} />
         <Route path="/chat" element={<ChatPlaceholderView />} />

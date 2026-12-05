@@ -10,9 +10,35 @@ import { z } from "zod";
  * Uses Zod v4 (`zod@4.6.7`) syntax exclusively (`z.email()`, `error.issues`).
  */
 
-/** Roles defined in Phase 1 Plan `T16` (p. 30 / 43). */
-export const UserRoleSchema = z.enum(["admin", "finance", "hr", "employee"]);
-export type UserRole = z.infer<typeof UserRoleSchema>;
+/**
+ * Roles, Access Levels, and Departments locked to finalized P3 Backend Contract (`T16`).
+ * `UserRoleSchema` normalizes incoming role strings with `.toLowerCase()` and defaults
+ * omitted/empty roles safely to `"employee"`.
+ */
+export const USER_ROLES = ["admin", "finance", "hr", "employee"] as const;
+const UserRoleEnumSchema = z.enum(USER_ROLES);
+export type UserRole = z.infer<typeof UserRoleEnumSchema>;
+
+export const UserRoleSchema: z.ZodType<UserRole> = z.preprocess((val) => {
+  if (val === undefined || val === null || val === "") {
+    return "employee";
+  }
+  return typeof val === "string" ? val.trim().toLowerCase() : val;
+}, UserRoleEnumSchema);
+
+export const ACCESS_LEVELS = ["L1", "L2", "L3", "L4"] as const;
+export const AccessLevelSchema = z.enum(ACCESS_LEVELS);
+export type AccessLevel = z.infer<typeof AccessLevelSchema>;
+
+export const DEPARTMENTS = [
+  "finance",
+  "hr",
+  "legal",
+  "support",
+  "general",
+] as const;
+export const DepartmentSchema = z.enum(DEPARTMENTS);
+export type Department = z.infer<typeof DepartmentSchema>;
 
 export const AuthUserSchema = z.object({
   id: z.string().min(1),

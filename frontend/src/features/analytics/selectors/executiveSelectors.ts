@@ -13,6 +13,7 @@ export interface ExecutiveFinanceKpi {
   readonly status: "ready";
   readonly totalInvoiceSpendUsd: number;
   readonly totalInvoices: number;
+  readonly avgCompleteMonthSpendUsd: number | null;
   readonly ytdVsSplyPct: number | null;
   readonly ytdYear: number;
   readonly splyYear: number;
@@ -35,6 +36,7 @@ export interface ExecutiveHrKpi {
   readonly completeRubricPct: number;
   readonly weightedFieldReadinessPct: number;
   readonly companyCompletenessPct: number;
+  readonly duplicateEmailCount: number;
   readonly sourceNote: string;
 }
 
@@ -154,6 +156,7 @@ export function selectExecutiveFinanceKpi(
     status: "ready",
     totalInvoiceSpendUsd: ov.totalInvoiceSpend,
     totalInvoices: ov.totalInvoices,
+    avgCompleteMonthSpendUsd: ov.avgCompleteMonthSpend,
     ytdVsSplyPct: ov.ytdVsSplyPct,
     ytdYear: ov.ytdYear,
     splyYear: ov.splyYear,
@@ -182,12 +185,16 @@ export function selectExecutiveHrKpi(
 ): ExecutiveHrKpi | { readonly status: "error"; readonly message: string } {
   if (hr.status === "error") return hr;
   const ov = hr.data.overview;
+  const dupEmails =
+    hr.data.dataQuality.resumeCorpus.identityCollisionsAggregateOnly
+      .duplicateNonEmptyEmailExtraRows;
   return {
     status: "ready",
     totalCvs: ov.totalResumeGroundTruthCvs,
     completeRubricPct: ov.completeRubricRecordsPct,
     weightedFieldReadinessPct: ov.weightedFieldReadinessPct,
     companyCompletenessPct: ov.companyCompletenessPct,
+    duplicateEmailCount: dupEmails,
     sourceNote: "CV field-presence readiness under hr_02 rubric (not candidate quality or ATS).",
   };
 }
@@ -580,5 +587,185 @@ export function selectEmlV01Benchmark(
       "Does NOT mean BEC attempts exceeded actual company spending.",
       "Does NOT represent a unified enterprise risk or performance score.",
     ],
+  };
+}
+
+export interface SpendTrajectoryPoint {
+  readonly monthKey: string;
+  readonly label: string;
+  readonly spendUsd: number;
+  readonly invoices: number;
+  readonly avgInvoiceUsd: number;
+}
+
+export interface HistoricalSpendTrajectory {
+  readonly status: "ready";
+  readonly months: readonly SpendTrajectoryPoint[];
+  readonly monthCount: number;
+  readonly windowLabel: string;
+  readonly avgMonthlySpendUsd: number | null;
+  readonly partialMonthsExcludedCount: number;
+}
+
+/**
+ * Selects the complete-month executed ledger spend series (`calendarBoundaryCoverage === "full"`,
+ * e.g. 22 complete months `Jan 25 – Oct 26`) and the computed complete-month average.
+ */
+export function selectHistoricalSpendTrajectory(
+  finance: AnalyticsResult<FinanceAnalyticsSnapshot>,
+):
+  | HistoricalSpendTrajectory
+  | { readonly status: "error"; readonly message: string } {
+  if (finance.status === "error") {
+    return finance;
+  }
+
+  const allMonths = finance.data.timeIntelligence.monthlySeries;
+  const completeMonths = allMonths.filter(
+    (m) => m.calendarBoundaryCoverage === "full",
+  );
+  const points: SpendTrajectoryPoint[] = completeMonths.map((m) => ({
+    monthKey: m.monthKey,
+    label: m.label,
+    spendUsd: m.spend,
+    invoices: m.invoices,
+    avgInvoiceUsd: m.avgInvoice,
+  }));
+
+  const firstLabel = points[0]?.label ?? "";
+  const lastLabel = points[points.length - 1]?.label ?? "";
+
+  return {
+    status: "ready",
+    months: points,
+    monthCount: points.length,
+    windowLabel:
+      points.length > 0 ? `${firstLabel} – ${lastLabel}` : "Unavailable",
+    avgMonthlySpendUsd: finance.data.overview.avgCompleteMonthSpend,
+    partialMonthsExcludedCount: allMonths.length - completeMonths.length,
+  };
+}
+
+export interface ExecutiveHiddenAnomalies {
+  readonly pricingOutliers:
+    | {
+        readonly status: "ready";
+        readonly withinProductOutlierCount: number;
+        readonly maxWithinProductMultiplier: number;
+        readonly maxVendorProductMultiplier: number;
+        readonly topVendorName: string;
+        readonly topVendorSpendUsd: number;
+      }
+    | { readonly status: "unavailable"; readonly message: string };
+  readonly unverifiedEmailAndSpoofing:
+    | {
+        readonly status: "ready";
+        readonly reportedEmailAmountUsd: number | null;
+        readonly singleAmountEmailCount: number | null;
+        readonly spoofedDomain: string | null;
+        readonly becAttemptCount: number | null;
+      }
+    | { readonly status: "unavailable"; readonly message: string };
+  readonly identityAndSkillSkew:
+    | {
+        readonly status: "ready";
+        readonly duplicateNameCount: number;
+        readonly duplicateEmailCount: number;
+        readonly topSkillPair: {
+          readonly skillA: string;
+          readonly skillB: string;
+          readonly sharePct: number;
+          readonly cvCount: number;
+        } | null;
+      }
+    | { readonly status: "unavailable"; readonly message: string };
+}
+
+/**
+ * Derives 3 non-redundant operational anomaly/risk summaries across Finance, Email, and HR
+ * with independent per-module fault isolation.
+ */
+export function selectExecutiveHiddenAnomalies(
+  bundle: AnalyticsBundle,
+): ExecutiveHiddenAnomalies {
+  const pricingOutliers: ExecutiveHiddenAnomalies["pricingOutliers"] =
+    bundle.finance.status === "ready"
+      ? (() => {
+          const inv = bundle.finance.data.productsAndPricing.unitPriceInvestigation;
+          const maxProductRatio = inv.topWithinProductCases.reduce(
+            (acc, item) => Math.max(acc, item.ratioToWeighted),
+            0,
+          );
+          const maxVendorProductRatio = inv.topWithinVendorProductCases.reduce(
+            (acc, item) => Math.max(acc, item.ratioToWeighted),
+            0,
+          );
+          return {
+            status: "ready",
+            withinProductOutlierCount: inv.withinProductOutlierCount,
+            maxWithinProductMultiplier: roundHalfUp2(maxProductRatio),
+            maxVendorProductMultiplier: roundHalfUp2(maxVendorProductRatio),
+            topVendorName: bundle.finance.data.whatIfBaselines.topVendorName,
+            topVendorSpendUsd: bundle.finance.data.whatIfBaselines.topVendorSpend,
+          };
+        })()
+      : { status: "unavailable", message: bundle.finance.message };
+
+  const unverifiedEmailAndSpoofing: ExecutiveHiddenAnomalies["unverifiedEmailAndSpoofing"] =
+    bundle.finance.status === "ready" || bundle.email.status === "ready"
+      ? {
+          status: "ready",
+          reportedEmailAmountUsd:
+            bundle.finance.status === "ready"
+              ? bundle.finance.data.financeEmailIntelligence
+                  .reportedFinancialAmountUsd
+              : null,
+          singleAmountEmailCount:
+            bundle.finance.status === "ready"
+              ? bundle.finance.data.financeEmailIntelligence
+                  .singleAmountEmailCount
+              : null,
+          spoofedDomain:
+            bundle.email.status === "ready"
+              ? (bundle.email.data.stage2RoutingDev.becSpoofingAnalysis
+                  .spoofedDomainAllowlist[0] ?? null)
+              : null,
+          becAttemptCount:
+            bundle.email.status === "ready"
+              ? bundle.email.data.stage2RoutingDev.becSpoofingAnalysis
+                  .totalBecAttempts
+              : null,
+        }
+      : { status: "unavailable", message: bundle.email.message };
+
+  const identityAndSkillSkew: ExecutiveHiddenAnomalies["identityAndSkillSkew"] =
+    bundle.hr.status === "ready"
+      ? (() => {
+          const col =
+            bundle.hr.data.dataQuality.resumeCorpus
+              .identityCollisionsAggregateOnly;
+          const pair =
+            bundle.hr.data.resumeCorpus.skillsAnalytics
+              .top20SkillCoOccurrences[0] ?? null;
+          return {
+            status: "ready",
+            duplicateNameCount: col.duplicateNameExtraRows,
+            duplicateEmailCount: col.duplicateNonEmptyEmailExtraRows,
+            topSkillPair: pair
+              ? {
+                  skillA: pair.skillA,
+                  skillB: pair.skillB,
+                  sharePct: pair.sharePct,
+                  cvCount: pair.coOccurrenceCvCount,
+                }
+              : null,
+          };
+        })()
+      : { status: "unavailable", message: bundle.hr.message };
+
+  return {
+    pricingOutliers,
+    unverifiedEmailAndSpoofing,
+    identityAndSkillSkew,
   };
 }

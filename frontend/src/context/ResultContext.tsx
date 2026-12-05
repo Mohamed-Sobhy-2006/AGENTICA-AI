@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -84,44 +85,59 @@ function writeStoredResultForUser(
 }
 
 function revokeObjectUrlSafely(url: string | null): void {
-  if (url && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+  if (
+    url &&
+    typeof URL !== "undefined" &&
+    typeof URL.revokeObjectURL === "function"
+  ) {
     URL.revokeObjectURL(url);
   }
+}
+
+interface ScopedResultState {
+  readonly ownerUserId: string | null;
+  readonly response: AgentResponse | null;
+  readonly previewUrl: string | null;
 }
 
 export function ResultProvider({ children }: { readonly children: ReactNode }) {
   const { user, isAuthenticated } = useAuth();
   const activeUserId = isAuthenticated && user ? user.id : null;
 
-  const [resultState, setResultState] = useState<{
-    readonly ownerUserId: string | null;
-    readonly response: AgentResponse | null;
-  }>(() => ({
+  const [resultState, setResultState] = useState<ScopedResultState>(() => ({
     ownerUserId: activeUserId,
     response: readStoredResultForUser(activeUserId),
+    previewUrl: null,
   }));
 
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const previousUserIdRef = useRef<string | null>(activeUserId);
 
-  // Purge both persisted result and preview object URL whenever the user logs out or switches accounts
-  useEffect(() => {
+  // Synchronously reconcile user transitions during React commit BEFORE passive observers
+  // or subsequent user interactions can race a pending login/account-switch transition.
+  useLayoutEffect(() => {
     const prevUserId = previousUserIdRef.current;
     if (prevUserId !== activeUserId) {
       previousUserIdRef.current = activeUserId;
 
       revokeObjectUrlSafely(previewUrlRef.current);
       previewUrlRef.current = null;
-      setPreviewUrl(null);
 
-      if (!activeUserId || (prevUserId !== null && prevUserId !== activeUserId)) {
+      if (
+        !activeUserId ||
+        (prevUserId !== null && prevUserId !== activeUserId)
+      ) {
         writeStoredResultForUser(null, null);
-        setResultState({ ownerUserId: activeUserId, response: null });
+        setResultState({
+          ownerUserId: activeUserId,
+          response: null,
+          previewUrl: null,
+        });
       } else {
         setResultState({
           ownerUserId: activeUserId,
           response: readStoredResultForUser(activeUserId),
+          previewUrl: null,
         });
       }
     }
@@ -150,24 +166,29 @@ export function ResultProvider({ children }: { readonly children: ReactNode }) {
           ? URL.createObjectURL(previewFile)
           : null;
 
+      previousUserIdRef.current = activeUserId;
       previewUrlRef.current = nextPreviewUrl;
-      setPreviewUrl(nextPreviewUrl);
 
       writeStoredResultForUser(activeUserId, validResponse);
       setResultState({
         ownerUserId: activeUserId,
         response: validResponse,
+        previewUrl: nextPreviewUrl,
       });
     },
     [activeUserId],
   );
 
   const clearResult = useCallback(() => {
+    previousUserIdRef.current = activeUserId;
     revokeObjectUrlSafely(previewUrlRef.current);
     previewUrlRef.current = null;
-    setPreviewUrl(null);
     writeStoredResultForUser(null, null);
-    setResultState({ ownerUserId: activeUserId, response: null });
+    setResultState({
+      ownerUserId: activeUserId,
+      response: null,
+      previewUrl: null,
+    });
   }, [activeUserId]);
 
   // Immediate synchronous guard so stale state is never exposed for even a single render frame
@@ -177,7 +198,7 @@ export function ResultProvider({ children }: { readonly children: ReactNode }) {
       : null;
   const visiblePreviewUrl =
     activeUserId && resultState.ownerUserId === activeUserId
-      ? previewUrl
+      ? resultState.previewUrl
       : null;
 
   const value = useMemo<ResultContextValue>(
@@ -194,4 +215,3 @@ export function ResultProvider({ children }: { readonly children: ReactNode }) {
     <ResultContext.Provider value={value}>{children}</ResultContext.Provider>
   );
 }
-

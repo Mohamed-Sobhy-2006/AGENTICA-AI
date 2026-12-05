@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { appConfig } from "@/lib/config";
 import {
   apiClient,
+  isForbiddenError,
   normalizeApiError,
+  registerForbiddenHandler,
   registerUnauthorizedHandler,
   setAuthTokenGetter,
 } from "@/services/api";
@@ -12,8 +14,15 @@ import { adaptQueryResponse, submitQuery } from "@/services/chat";
 import { adaptAgentResponse, uploadDocument } from "@/services/documents";
 import { MOCK_DEMO_CREDENTIALS } from "@/services/mocks";
 import {
+  ACCESS_LEVELS,
+  AccessLevelSchema,
   AgentResponseSchema,
+  AuthUserSchema,
+  DEPARTMENTS,
+  DepartmentSchema,
   LoginRequestSchema,
+  USER_ROLES,
+  UserRoleSchema,
   formatZodIssues,
 } from "@/types/contracts";
 
@@ -23,6 +32,7 @@ afterEach(() => {
   apiClient.defaults.adapter = defaultAdapter;
   setAuthTokenGetter(() => null);
   registerUnauthorizedHandler(null);
+  registerForbiddenHandler(null);
 });
 
 function createFakeJwt(payload: Record<string, unknown>): string {
@@ -295,5 +305,70 @@ describe("Axios interceptors & service contract adapters", () => {
       true,
     );
     expect(hrChat.domain).toBe("hr");
+  });
+
+  it("aligns T16 RBAC enums (lowercase UserRole normalization + default employee, AccessLevel, Department) and distinguishes 403 from 401", async () => {
+    expect(USER_ROLES).toEqual(["admin", "finance", "hr", "employee"]);
+    expect(ACCESS_LEVELS).toEqual(["L1", "L2", "L3", "L4"]);
+    expect(DEPARTMENTS).toEqual([
+      "finance",
+      "hr",
+      "legal",
+      "support",
+      "general",
+    ]);
+
+    expect(UserRoleSchema.parse("ADMIN")).toBe("admin");
+    expect(UserRoleSchema.parse("  Finance ")).toBe("finance");
+    expect(UserRoleSchema.parse(undefined)).toBe("employee");
+    expect(UserRoleSchema.safeParse("superadmin").success).toBe(false);
+    expect(AccessLevelSchema.parse("L2")).toBe("L2");
+    expect(DepartmentSchema.parse("legal")).toBe("legal");
+
+    const defaultedUser = AuthUserSchema.parse({
+      id: "usr-emp-1",
+      email: "staff@agentica.ai",
+      name: "Staff Member",
+    });
+    expect(defaultedUser.role).toBe("employee");
+
+    const onUnauthorized = vi.fn();
+    const onForbidden = vi.fn();
+    registerUnauthorizedHandler(onUnauthorized);
+    registerForbiddenHandler(onForbidden);
+
+    apiClient.defaults.adapter = async (config) => {
+      throw new AxiosError(
+        "Forbidden",
+        "ERR_BAD_REQUEST",
+        config,
+        {},
+        {
+          status: 403,
+          statusText: "Forbidden",
+          headers: {},
+          config,
+          data: {
+            detail: "Role 'employee' cannot access L3 finance records.",
+          },
+        },
+      );
+    };
+
+    let caughtError: unknown;
+    try {
+      await submitQuery({ question: "Show restricted ledger" }, false);
+    } catch (err) {
+      caughtError = err;
+    }
+
+    expect(isForbiddenError(caughtError)).toBe(true);
+    expect(caughtError).toEqual({
+      code: "FORBIDDEN",
+      message: "Role 'employee' cannot access L3 finance records.",
+      status: 403,
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(0);
+    expect(onForbidden).toHaveBeenCalledTimes(1);
   });
 });

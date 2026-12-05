@@ -7,7 +7,9 @@ import {
   selectExecutiveEmailKpi,
   selectExecutiveFinanceKpi,
   selectExecutiveGovernanceKpi,
+  selectExecutiveHiddenAnomalies,
   selectExecutiveHrKpi,
+  selectHistoricalSpendTrajectory,
   selectKbCoverageGap,
   selectPhaseReadinessRoadmap,
   selectSeparatedFinancialSignals,
@@ -457,5 +459,105 @@ describe("Phase 1 Analytics Loader & Executive Selectors — Fault Isolation & N
         { status: "ready", data: inconsistentEml },
       ).status,
     ).toBe("unavailable");
+  });
+
+  it("selects 22-month complete Historical Spend Trajectory (Jan 25 – Oct 26) and excludes partial cutoff month", () => {
+    const finParsed = FinanceAnalyticsSchema.parse(
+      readPublicSnapshot("finance-analytics.json"),
+    );
+
+    const trajectory = selectHistoricalSpendTrajectory({
+      status: "ready",
+      data: finParsed,
+    });
+    expect(trajectory.status).toBe("ready");
+    if (trajectory.status === "ready") {
+      expect(trajectory.monthCount).toBe(22);
+      expect(trajectory.windowLabel).toBe("Jan 25 – Oct 26");
+      expect(trajectory.avgMonthlySpendUsd).toBe(23510.26);
+      expect(trajectory.partialMonthsExcludedCount).toBe(1);
+      expect(trajectory.months[0]?.label).toBe("Jan 25");
+      expect(trajectory.months[21]?.label).toBe("Oct 26");
+    }
+
+    expect(
+      selectHistoricalSpendTrajectory({
+        status: "error",
+        message: "Finance unavailable",
+      }),
+    ).toEqual({
+      status: "error",
+      message: "Finance unavailable",
+    });
+  });
+
+  it("derives non-redundant Hidden Anomalies & KPI hygiene fields with per-module fault isolation", () => {
+    const finParsed = FinanceAnalyticsSchema.parse(
+      readPublicSnapshot("finance-analytics.json"),
+    );
+    const emlParsed = EmailAnalyticsSchema.parse(
+      readPublicSnapshot("email-analytics.json"),
+    );
+    const hrParsed = HrAnalyticsSchema.parse(
+      readPublicSnapshot("hr-analytics.json"),
+    );
+
+    const finKpi = selectExecutiveFinanceKpi({
+      status: "ready",
+      data: finParsed,
+    });
+    expect(finKpi.status === "ready" && finKpi.avgCompleteMonthSpendUsd).toBe(
+      23510.26,
+    );
+
+    const hrKpi = selectExecutiveHrKpi({ status: "ready", data: hrParsed });
+    expect(hrKpi.status === "ready" && hrKpi.duplicateEmailCount).toBe(18);
+
+    const fullAnomalies = selectExecutiveHiddenAnomalies({
+      finance: { status: "ready", data: finParsed },
+      email: { status: "ready", data: emlParsed },
+      hr: { status: "ready", data: hrParsed },
+    });
+
+    expect(fullAnomalies.pricingOutliers).toEqual({
+      status: "ready",
+      withinProductOutlierCount: 896,
+      maxWithinProductMultiplier: 10.68,
+      maxVendorProductMultiplier: 11.62,
+      topVendorName: "Luxor Furniture",
+      topVendorSpendUsd: 20023.33,
+    });
+
+    expect(fullAnomalies.unverifiedEmailAndSpoofing).toEqual({
+      status: "ready",
+      reportedEmailAmountUsd: 156100,
+      singleAmountEmailCount: 40,
+      spoofedDomain: "company-interna1-billing.com",
+      becAttemptCount: 7,
+    });
+
+    expect(fullAnomalies.identityAndSkillSkew).toEqual({
+      status: "ready",
+      duplicateNameCount: 78,
+      duplicateEmailCount: 18,
+      topSkillPair: {
+        skillA: "C++",
+        skillB: "Python",
+        sharePct: 39.02,
+        cvCount: 800,
+      },
+    });
+
+    const hrDownAnomalies = selectExecutiveHiddenAnomalies({
+      finance: { status: "ready", data: finParsed },
+      email: { status: "ready", data: emlParsed },
+      hr: { status: "error", message: "HR offline" },
+    });
+    expect(hrDownAnomalies.pricingOutliers.status).toBe("ready");
+    expect(hrDownAnomalies.unverifiedEmailAndSpoofing.status).toBe("ready");
+    expect(hrDownAnomalies.identityAndSkillSkew).toEqual({
+      status: "unavailable",
+      message: "HR offline",
+    });
   });
 });

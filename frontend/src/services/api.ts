@@ -8,9 +8,11 @@ import {
 
 type TokenGetter = () => string | null;
 type UnauthorizedHandler = () => void;
+type ForbiddenHandler = (error: NormalizedApiError) => void;
 
 let authTokenGetter: TokenGetter = () => null;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
+let forbiddenHandler: ForbiddenHandler | null = null;
 
 export function setAuthTokenGetter(getter: TokenGetter): void {
   authTokenGetter = getter;
@@ -20,6 +22,16 @@ export function registerUnauthorizedHandler(
   handler: UnauthorizedHandler | null,
 ): void {
   unauthorizedHandler = handler;
+}
+
+export function registerForbiddenHandler(
+  handler: ForbiddenHandler | null,
+): void {
+  forbiddenHandler = handler;
+}
+
+export function isForbiddenError(error: unknown): error is NormalizedApiError {
+  return isNormalizedApiError(error) && error.status === 403;
 }
 
 function statusToDefaultCode(status: number): string {
@@ -66,7 +78,7 @@ function isNormalizedApiError(value: unknown): value is NormalizedApiError {
  * Normalizes conflicting backend/plan error envelopes into a single `NormalizedApiError`:
  * 1. Phase 1 Plan p. 11 envelope: `{ error: { code, message } }`
  * 2. `docs/CONTRACTS.md` L78–83 envelope: `{ error_code, message, details?, timestamp? }`
- * 3. FastAPI standard HTTPException / validation envelope: `{ detail: string | Array<{ msg }> }`
+ * 3. FastAPI standard HTTPException / validation envelope: `{ detail: string | { message } | Array<{ msg }> }` or `{ message: string }`
  * 4. Zod v4 schema error (`error.issues`) or network/timeout failure
  */
 export function normalizeApiError(error: unknown): NormalizedApiError {
@@ -121,13 +133,29 @@ export function normalizeApiError(error: unknown): NormalizedApiError {
         };
       }
 
-      // Envelope C: FastAPI `{ detail }`
+      // Envelope C: FastAPI `{ detail: string | { message: string } | Array<{ msg }> }`
       if (typeof record.detail === "string" && record.detail.trim().length > 0) {
         return {
           code: statusToDefaultCode(status),
           message: record.detail,
           status,
         };
+      }
+      if (typeof record.detail === "object" && record.detail !== null && !Array.isArray(record.detail)) {
+        const detailObj = record.detail as Record<string, unknown>;
+        if (
+          typeof detailObj.message === "string" &&
+          detailObj.message.trim().length > 0
+        ) {
+          return {
+            code:
+              typeof detailObj.code === "string" && detailObj.code.trim().length > 0
+                ? detailObj.code
+                : statusToDefaultCode(status),
+            message: detailObj.message,
+            status,
+          };
+        }
       }
       if (Array.isArray(record.detail) && record.detail.length > 0) {
         const messages = record.detail
@@ -147,6 +175,18 @@ export function normalizeApiError(error: unknown): NormalizedApiError {
           };
         }
       }
+
+      // Envelope D: Plain `{ message: string }` without `error_code`
+      if (
+        typeof record.message === "string" &&
+        record.message.trim().length > 0
+      ) {
+        return {
+          code: statusToDefaultCode(status),
+          message: record.message,
+          status,
+        };
+      }
     }
 
     if (axiosErr.code === "ECONNABORTED") {
@@ -163,6 +203,14 @@ export function normalizeApiError(error: unknown): NormalizedApiError {
         message:
           "Unable to reach the Agentica API server. Check your network connection.",
         status: 0,
+      };
+    }
+
+    if (status === 403) {
+      return {
+        code: "FORBIDDEN",
+        message: "Insufficient permissions to access this resource.",
+        status: 403,
       };
     }
 
@@ -206,13 +254,17 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
-    if (axios.isAxiosError(error) && error.response?.status === 401) {
+    const normalized = normalizeApiError(error);
+    if (axios.isAxiosError(error)) {
       const requestUrl = error.config?.url ?? "";
       const isLoginEndpoint = /\/auth\/login\/?$/i.test(requestUrl);
-      if (!isLoginEndpoint && unauthorizedHandler) {
-        unauthorizedHandler();
+      if (error.response?.status === 401 && !isLoginEndpoint) {
+        unauthorizedHandler?.();
+      } else if (error.response?.status === 403 && !isLoginEndpoint) {
+        // 403 Forbidden surfaces insufficient-permissions feedback WITHOUT clearing session
+        forbiddenHandler?.(normalized);
       }
     }
-    return Promise.reject(normalizeApiError(error));
+    return Promise.reject(normalized);
   },
 );
