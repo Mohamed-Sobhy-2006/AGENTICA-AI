@@ -1,4 +1,15 @@
-def retrieve(query, vectorstores, domain=None, k=10):
+from langchain_qdrant import QdrantVectorStore
+from qdrant_client.models import Filter, FieldCondition, Range
+from typing import List, Dict, Any
+
+
+def retrieve_chunks(
+            query:str, 
+            vectorstores: dict[str, QdrantVectorStore],
+            domain: str | None = None,
+            max_classification_level: int | None = None,
+            k=10
+            ) -> list[dict[str, Any]] :
 
     # Normalize domain (لو مبعوت كنص)
     if isinstance(domain, str):
@@ -12,6 +23,19 @@ def retrieve(query, vectorstores, domain=None, k=10):
         }
     else:
         selected_vectorstores = vectorstores
+  
+    # classification_level filter 
+    # بناء فلتر الصلاحيات لو مبعوت
+    qdrant_filter = None
+    if max_classification_level is not None:
+        qdrant_filter = Filter(
+            must=[
+                FieldCondition(
+                    key="metadata.classification_level",
+                    range=Range(lte=max_classification_level)  # lte = أقل من أو يساوي
+                )
+            ]
+        )
 
 
     # 2. Retrieve from selected collections
@@ -21,7 +45,8 @@ def retrieve(query, vectorstores, domain=None, k=10):
 
         results = vs.similarity_search_with_score(
             query=query,
-            k=k
+            k=k,
+            filter=qdrant_filter
         )
 
         # 3. Prepare results

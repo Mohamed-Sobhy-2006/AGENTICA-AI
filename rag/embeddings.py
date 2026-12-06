@@ -1,7 +1,7 @@
 from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_core.documents import Document
 
-
-def create_embedding_model(model_name):
+def create_embedding_model(model_name: str) -> HuggingFaceEmbeddings:
 
     embedding = HuggingFaceEmbeddings(
         model_name=model_name
@@ -12,10 +12,8 @@ def create_embedding_model(model_name):
 
 
 
-def create_embeddings(splits, embedding):
+def create_embeddings(splits: list[Document], embedding: HuggingFaceEmbeddings) -> list[list[float]]:
 
-    # if embedding is None:
-    #     embedding = create_embedding_model()
 
     # Extract texts and metadata
     texts = [doc.page_content for doc in splits]

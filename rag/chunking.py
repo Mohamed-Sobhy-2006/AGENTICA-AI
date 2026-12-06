@@ -6,7 +6,9 @@ from langchain_text_splitters import (
 from langchain_core.documents import Document
 
 
-def split_documents(docs, chunk_size, chunk_overlap):
+def split_documents(docs: list[Document],
+                    chunk_size: int, 
+                    chunk_overlap: int) -> list[Document]:
 
     # Step 1: Split by Markdown headers
     headers_to_split_on = [
@@ -64,6 +66,16 @@ def split_documents(docs, chunk_size, chunk_overlap):
 
         doc.metadata["chunk_id"] = chunk_id
 
-    
+# metadata contain -->
+# tag: synthetic test data
+# domain: finance
+# classification_level: 1
+# document_type: policy
+# effective_date: 2026-02-01
+# source: company_01_hybrid_work_conduct.txt
+# chunk_id : 
+# header_1 :
+# header_2 :
+# header_3 :
 
     return splits

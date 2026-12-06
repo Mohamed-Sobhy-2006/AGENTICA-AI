@@ -1,17 +1,19 @@
 import uuid
+from langchain_huggingface import HuggingFaceEmbeddings
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 from langchain_qdrant import QdrantVectorStore
-
+from langchain_core.documents import Document
+from pathlib import Path
 
 def create_vectorstores(
-    splits,
-    vectors,
-    embedding,
-    qdrant_path,
-    domains
-):
+    splits: list[Document],
+    vectors: list[list[float]],
+    embedding: HuggingFaceEmbeddings,
+    qdrant_path: str,
+    domains: list[str]
+) -> dict[str, QdrantVectorStore]:
 
 
 
@@ -126,5 +128,43 @@ def create_vectorstores(
         )
 
 
+
+    return vectorstores
+
+
+
+###new1     load_vectorstores
+
+    from pathlib import Path
+
+def load_vectorstores(
+    embedding: HuggingFaceEmbeddings,
+    qdrant_path: str,
+    domains: list[str]
+) -> dict[str, QdrantVectorStore]:
+
+    if not Path(qdrant_path).exists():
+        raise FileNotFoundError(
+            f"Vector store not found at '{qdrant_path}'. Run ingest.py first."
+        )
+
+    client = QdrantClient(path=qdrant_path)
+    vectorstores = {}
+
+    for domain in domains:
+        collection_name = f"{domain}_collection"
+
+        if not client.collection_exists(collection_name):
+            raise ValueError(
+                f"Collection '{collection_name}' does not exist. Run ingest.py first."
+            )
+
+        vectorstores[domain] = QdrantVectorStore(
+            client=client,
+            collection_name=collection_name,
+            embedding=embedding,
+            content_payload_key="page_content",
+            metadata_payload_key="metadata"
+        )
 
     return vectorstores
