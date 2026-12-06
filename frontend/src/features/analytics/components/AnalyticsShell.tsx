@@ -19,6 +19,7 @@ import { selectPhase1AnalyticAiCards } from "../selectors/analyticAiSelectors";
 import { type LoadAnalyticsOptions } from "../services/analyticsLoader";
 import { DepartmentPlaceholderView } from "../views/DepartmentPlaceholderView";
 import { ExecutiveOverviewView } from "../views/ExecutiveOverviewView";
+import { FinanceDashboardView } from "../views/FinanceDashboardView";
 import { AnalyticAiDrawer, type AnalyticAiFilter } from "./AnalyticAiDrawer";
 import {
   AnalyticsTabs,
@@ -232,6 +233,13 @@ export function AnalyticsShell({ loadOptions }: AnalyticsShellProps = {}) {
               onOpenAiDrawer={openAiDrawer}
               onSelectDepartmentTab={setActiveTab}
               visibleDepartments={visibleDepartments}
+            />
+          ) : effectiveActiveTab === "finance" ? (
+            <FinanceDashboardView
+              status={status}
+              bundle={bundle}
+              onRetry={reload}
+              onOpenAiDrawer={openAiDrawer}
             />
           ) : (
             <DepartmentPlaceholderView

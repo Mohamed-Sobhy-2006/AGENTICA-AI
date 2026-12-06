@@ -1,10 +1,9 @@
 import { ArrowRight, Info, RefreshCw } from "lucide-react";
-import { type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Badge, type BadgeProps } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { Tooltip } from "@/components/ui/Tooltip";
 import { ICON_STROKE_WIDTH } from "@/lib/layoutTokens";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +57,45 @@ export type KpiStatCardProps =
   | KpiStatCardReadyProps;
 
 export function KpiStatCard(props: KpiStatCardProps) {
+  const [pinnedOpen, setPinnedOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const infoId = useId();
+  const infoContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const isPopoverOpen = pinnedOpen || hovered;
+
+  useEffect(() => {
+    if (!isPopoverOpen) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setPinnedOpen(false);
+        setHovered(false);
+      }
+    }
+
+    function handlePointerDown(event: MouseEvent | TouchEvent) {
+      const target = event.target as Node | null;
+      if (
+        infoContainerRef.current &&
+        target &&
+        !infoContainerRef.current.contains(target)
+      ) {
+        setPinnedOpen(false);
+        setHovered(false);
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+    };
+  }, [isPopoverOpen]);
+
   if (props.state === "loading") {
     return (
       <Card
@@ -137,12 +175,13 @@ export function KpiStatCard(props: KpiStatCardProps) {
   return (
     <Card
       className={cn(
-        "flex h-full flex-col justify-between rounded-xl border-border-token-subtle bg-surface-card p-5 shadow-ag-sm transition-shadow hover:shadow-ag-md",
+        "relative flex h-full flex-col justify-between overflow-visible rounded-xl border-border-token-subtle bg-surface-card p-5 shadow-ag-sm transition-shadow hover:shadow-ag-md",
         accentTone ? KPI_ACCENT_CLASS_MAP[accentTone] : null,
+        isPopoverOpen ? "z-30" : null,
         className,
       )}
     >
-      {/* Top Row: Icon + Title + Quiet Info Tooltip */}
+      {/* Top Row: Icon + Title + Quiet Info Popover */}
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -159,14 +198,25 @@ export function KpiStatCard(props: KpiStatCardProps) {
             </h2>
           </div>
 
-          <Tooltip
-            content={sourceNote}
-            side="top"
-            className="max-w-[240px] whitespace-normal text-start leading-relaxed"
+          <div
+            ref={infoContainerRef}
+            className="relative inline-flex shrink-0"
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
           >
             <button
               type="button"
               aria-label={`${label} methodology note`}
+              aria-expanded={isPopoverOpen}
+              aria-describedby={infoId}
+              onClick={() => {
+                if (pinnedOpen) {
+                  setPinnedOpen(false);
+                  setHovered(false);
+                } else {
+                  setPinnedOpen(true);
+                }
+              }}
               className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-token-focus-light max-lg:min-h-11 max-lg:min-w-11"
             >
               <Info
@@ -175,8 +225,21 @@ export function KpiStatCard(props: KpiStatCardProps) {
                 className="h-3.5 w-3.5"
               />
             </button>
-          </Tooltip>
-          <span className="sr-only">{sourceNote}</span>
+
+            {isPopoverOpen ? (
+              <div
+                id={infoId}
+                role="tooltip"
+                className="absolute top-full right-0 z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-border-token-default bg-surface-elevated p-3 font-sans text-xs leading-relaxed font-normal whitespace-normal text-left text-fg-primary shadow-ag-lg"
+              >
+                {sourceNote}
+              </div>
+            ) : (
+              <span id={infoId} className="sr-only">
+                {sourceNote}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Hero Metric + Single Concise Subtitle */}
