@@ -23,6 +23,7 @@ const WAVE_CYCLE_SEC = WAVE_SWEEP_SEC + WAVE_PAUSE_SEC;
 const TAIL_SEGMENTS = 10;
 const BASE_SEGMENTS = 8;
 const MAX_SPARKS = 16;
+const OFF_SCREEN = 9999;
 
 interface ImageHubDef {
   readonly u: number;
@@ -577,6 +578,7 @@ export function NeuralBrainCanvas({
 
     // 3. Synchronized wave-front electrical surges firing strictly back -> front
     const boltLinePositions = new Float32Array(edgeCount * TAIL_SEGMENTS * 6);
+    boltLinePositions.fill(OFF_SCREEN);
     const boltLineColors = new Float32Array(edgeCount * TAIL_SEGMENTS * 6);
     const boltLinePosAttr = new THREE.BufferAttribute(boltLinePositions, 3);
     boltLinePosAttr.setUsage(THREE.DynamicDrawUsage);
@@ -594,9 +596,12 @@ export function NeuralBrainCanvas({
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    brainRoot.add(new THREE.LineSegments(boltLineGeometry, boltLineMaterial));
+    const boltLines = new THREE.LineSegments(boltLineGeometry, boltLineMaterial);
+    boltLines.frustumCulled = false;
+    brainRoot.add(boltLines);
 
     const boltHeadPositions = new Float32Array(edgeCount * 3);
+    boltHeadPositions.fill(OFF_SCREEN);
     const boltHeadColors = new Float32Array(edgeCount * 3);
     const boltHeadPosAttr = new THREE.BufferAttribute(boltHeadPositions, 3);
     boltHeadPosAttr.setUsage(THREE.DynamicDrawUsage);
@@ -617,7 +622,9 @@ export function NeuralBrainCanvas({
       blending: THREE.AdditiveBlending,
       sizeAttenuation: true,
     });
-    brainRoot.add(new THREE.Points(boltHeadGeometry, boltHeadMaterial));
+    const boltHeads = new THREE.Points(boltHeadGeometry, boltHeadMaterial);
+    boltHeads.frustumCulled = false;
+    brainRoot.add(boltHeads);
 
     // 4. Idle "thought" sparks: small signals that hop hub -> hub through the
     //    network, mostly during the calm pause between waves
@@ -627,6 +634,7 @@ export function NeuralBrainCanvas({
     const sparkAge = new Float32Array(MAX_SPARKS);
     const sparkHops = new Int8Array(MAX_SPARKS);
     const sparkPositions = new Float32Array(MAX_SPARKS * 3);
+    sparkPositions.fill(OFF_SCREEN);
     const sparkColors = new Float32Array(MAX_SPARKS * 3);
     const sparkPosAttr = new THREE.BufferAttribute(sparkPositions, 3);
     sparkPosAttr.setUsage(THREE.DynamicDrawUsage);
@@ -645,7 +653,9 @@ export function NeuralBrainCanvas({
       blending: THREE.AdditiveBlending,
       sizeAttenuation: true,
     });
-    brainRoot.add(new THREE.Points(sparkGeometry, sparkMaterial));
+    const sparks = new THREE.Points(sparkGeometry, sparkMaterial);
+    sparks.frustumCulled = false;
+    brainRoot.add(sparks);
 
     const tempColor = new THREE.Color();
     const segStart = new THREE.Vector3();
@@ -849,8 +859,12 @@ export function NeuralBrainCanvas({
 
         if (rawProgress <= 0 || rawProgress >= 1.35) {
           for (let k = 0; k < TAIL_SEGMENTS * 6; k += 1) {
+            boltLinePositions[lineBase + k] = OFF_SCREEN;
             boltLineColors[lineBase + k] = 0;
           }
+          boltHeadPositions[headBase] = OFF_SCREEN;
+          boltHeadPositions[headBase + 1] = OFF_SCREEN;
+          boltHeadPositions[headBase + 2] = 0;
           boltHeadColors[headBase] = 0;
           boltHeadColors[headBase + 1] = 0;
           boltHeadColors[headBase + 2] = 0;
@@ -942,6 +956,9 @@ export function NeuralBrainCanvas({
         const edge = edgeIdx >= 0 ? edges[edgeIdx] : undefined;
         if (!edge) {
           sparkEdge[k] = -1;
+          sparkPositions[o] = OFF_SCREEN;
+          sparkPositions[o + 1] = OFF_SCREEN;
+          sparkPositions[o + 2] = 0;
           sparkColors[o] = 0;
           sparkColors[o + 1] = 0;
           sparkColors[o + 2] = 0;
@@ -957,6 +974,9 @@ export function NeuralBrainCanvas({
           const next = outgoing[edge.to];
           if ((sparkHops[k] ?? 0) <= 0 || !next || next.length === 0) {
             sparkEdge[k] = -1;
+            sparkPositions[o] = OFF_SCREEN;
+            sparkPositions[o + 1] = OFF_SCREEN;
+            sparkPositions[o + 2] = 0;
             sparkColors[o] = 0;
             sparkColors[o + 1] = 0;
             sparkColors[o + 2] = 0;
@@ -966,6 +986,12 @@ export function NeuralBrainCanvas({
           const nextEdge = edges[nextIdx];
           if (!nextEdge) {
             sparkEdge[k] = -1;
+            sparkPositions[o] = OFF_SCREEN;
+            sparkPositions[o + 1] = OFF_SCREEN;
+            sparkPositions[o + 2] = 0;
+            sparkColors[o] = 0;
+            sparkColors[o + 1] = 0;
+            sparkColors[o + 2] = 0;
             continue;
           }
           sparkEdge[k] = nextIdx;

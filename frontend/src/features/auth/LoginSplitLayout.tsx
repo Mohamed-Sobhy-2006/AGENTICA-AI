@@ -51,7 +51,7 @@ export function LoginSplitLayout({
       {heroVisual && !bgFailed ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-0 hidden lg:block"
+          className="pointer-events-none absolute inset-0 z-0 hidden mix-blend-screen lg:block"
         >
           {heroVisual}
         </div>
