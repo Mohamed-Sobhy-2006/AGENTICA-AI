@@ -18,6 +18,7 @@ import { type DepartmentKey } from "../schemas/common.schema";
 import { selectPhase1AnalyticAiCards } from "../selectors/analyticAiSelectors";
 import { type LoadAnalyticsOptions } from "../services/analyticsLoader";
 import { DepartmentPlaceholderView } from "../views/DepartmentPlaceholderView";
+import { EmailDashboardView } from "../views/EmailDashboardView";
 import { ExecutiveOverviewView } from "../views/ExecutiveOverviewView";
 import { FinanceDashboardView } from "../views/FinanceDashboardView";
 import { AnalyticAiDrawer, type AnalyticAiFilter } from "./AnalyticAiDrawer";
@@ -236,6 +237,13 @@ export function AnalyticsShell({ loadOptions }: AnalyticsShellProps = {}) {
             />
           ) : effectiveActiveTab === "finance" ? (
             <FinanceDashboardView
+              status={status}
+              bundle={bundle}
+              onRetry={reload}
+              onOpenAiDrawer={openAiDrawer}
+            />
+          ) : effectiveActiveTab === "email" ? (
+            <EmailDashboardView
               status={status}
               bundle={bundle}
               onRetry={reload}
