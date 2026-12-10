@@ -143,21 +143,19 @@ describe("AnalyticsShell", () => {
     const fetchFn = createShellFetch({ failEmailOnce: true });
     renderShell(fetchFn);
 
-    await screen.findByText("Partial Snapshot Availability");
+    await screen.findByText("Partial Data Availability");
+    expect(screen.getByText(/Unable to load Email data/)).toBeTruthy();
     expect(
-      screen.getByText(/Unable to load Email snapshot\(s\)/),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("tab", { name: /Email \(snapshot error\)/ }),
+      screen.getByRole("tab", { name: /Email \(data error\)/ }),
     ).toBeTruthy();
 
     const retryButtons = screen.getAllByRole("button", {
-      name: "Retry Snapshots",
+      name: "Retry Data Load",
     });
     fireEvent.click(retryButtons[0]!);
 
     await waitFor(() => {
-      expect(screen.queryByText("Partial Snapshot Availability")).toBeNull();
+      expect(screen.queryByText("Partial Data Availability")).toBeNull();
     });
     expect(
       screen.getByRole("button", { name: "Analytic AI (11)" }),

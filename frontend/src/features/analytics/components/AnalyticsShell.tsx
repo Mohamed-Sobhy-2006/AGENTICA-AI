@@ -17,10 +17,10 @@ import {
 import { type DepartmentKey } from "../schemas/common.schema";
 import { selectPhase1AnalyticAiCards } from "../selectors/analyticAiSelectors";
 import { type LoadAnalyticsOptions } from "../services/analyticsLoader";
-import { DepartmentPlaceholderView } from "../views/DepartmentPlaceholderView";
 import { EmailDashboardView } from "../views/EmailDashboardView";
 import { ExecutiveOverviewView } from "../views/ExecutiveOverviewView";
 import { FinanceDashboardView } from "../views/FinanceDashboardView";
+import { HrDashboardView } from "../views/HrDashboardView";
 import { AnalyticAiDrawer, type AnalyticAiFilter } from "./AnalyticAiDrawer";
 import {
   AnalyticsTabs,
@@ -147,7 +147,7 @@ export function AnalyticsShell({ loadOptions }: AnalyticsShellProps = {}) {
                 Dashboard
               </h1>
               <p className="mt-0.5 font-sans text-sm text-fg-secondary">
-                Executive analytics at a glance
+                Enterprise analytics at a glance
                 {user ? ` — ${user.name}` : ""}.
               </p>
             </div>
@@ -195,8 +195,8 @@ export function AnalyticsShell({ loadOptions }: AnalyticsShellProps = {}) {
             appearance="alert"
             variant="warning"
             role="alert"
-            title="Partial Snapshot Availability"
-            description={`Unable to load ${failedDepartments.map(formatDepartmentLabel).join(" and ")} snapshot(s). Available modules continue rendering independently without zero-fill fabrication.`}
+            title="Partial Data Availability"
+            description={`Unable to load ${failedDepartments.map(formatDepartmentLabel).join(" and ")} data. Available dashboards continue displaying verified figures only.`}
             action={
               <Button
                 variant="outline"
@@ -209,7 +209,7 @@ export function AnalyticsShell({ loadOptions }: AnalyticsShellProps = {}) {
                   />
                 }
               >
-                Retry Snapshots
+                Retry Data Load
               </Button>
             }
           />
@@ -250,13 +250,10 @@ export function AnalyticsShell({ loadOptions }: AnalyticsShellProps = {}) {
               onOpenAiDrawer={openAiDrawer}
             />
           ) : (
-            <DepartmentPlaceholderView
-              department={effectiveActiveTab}
+            <HrDashboardView
               status={status}
               bundle={bundle}
               onRetry={reload}
-              onOpenAiDrawer={openAiDrawer}
-              onBackToExecutive={() => setActiveTab("executive")}
             />
           )}
         </div>

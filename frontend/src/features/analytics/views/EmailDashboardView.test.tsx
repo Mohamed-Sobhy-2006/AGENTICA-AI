@@ -98,12 +98,13 @@ describe("EmailDashboardView", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Ask Email AI" })).toBeNull();
 
-    // 4 Ground-truth compact KPI headlines
+    // 4 Executive KPI headlines
     expect(
-      screen.getByRole("heading", { name: "Routed Dev Queue" }),
+      screen.getByRole("heading", { name: "Routed Email Sample" }),
     ).toBeTruthy();
     expect(screen.getByText("300")).toBeTruthy();
     expect(screen.getByText("80 high priority (26.7%)")).toBeTruthy();
+    expect(screen.getByText("Sample Routing Set")).toBeTruthy();
 
     expect(
       screen.getByRole("heading", { name: "Attachment Rate" }),
@@ -112,6 +113,7 @@ describe("EmailDashboardView", () => {
     expect(
       screen.getByText("107 emails · 52.3% Finance + Legal"),
     ).toBeTruthy();
+    expect(screen.getByText("Attachment Flag Only")).toBeTruthy();
 
     expect(
       screen.getByRole("heading", { name: "BEC Spoofing Attempts" }),
@@ -121,15 +123,17 @@ describe("EmailDashboardView", () => {
     expect(screen.getByText("Attempted · Not Loss")).toBeTruthy();
 
     expect(
-      screen.getByRole("heading", { name: "Spam Corpus Rate" }),
+      screen.getByRole("heading", { name: "Offline Spam Rate" }),
     ).toBeTruthy();
     expect(screen.getByText("29.3%")).toBeTruthy();
     expect(
       screen.getByText("1,462 spam of 4,993 offline emails"),
     ).toBeTruthy();
-    expect(screen.getByText("Balanced 70/15/15 Split")).toBeTruthy();
+    expect(screen.getByText("Offline Benchmark")).toBeTruthy();
+    expect(screen.getByText(/Effective Jan 5, 2026/)).toBeTruthy();
+    expect(screen.getByText(/Effective Feb 20, 2026/)).toBeTruthy();
 
-    // Exact $31,850.00 inside BEC (i) tooltip + Stage 1 near-duplicate counters inside Spam Corpus (i) tooltip
+    // Exact $31,850.00 inside BEC (i) tooltip + split/duplicate counters inside Offline Spam Rate (i) tooltip
     fireEvent.click(
       screen.getByRole("button", {
         name: "BEC Spoofing Attempts methodology note",
@@ -142,23 +146,30 @@ describe("EmailDashboardView", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Spam Corpus Rate methodology note",
+        name: "Offline Spam Rate methodology note",
       }),
     );
-    const stage1Tooltip = screen.getByRole("tooltip");
-    expect(stage1Tooltip.textContent).toContain("99 whitespace-normalized");
-    expect(stage1Tooltip.textContent).toContain("43 cross-split overlap");
+    const offlineTooltip = screen.getByRole("tooltip");
+    expect(offlineTooltip.textContent).toContain("70/15/15");
+    expect(offlineTooltip.textContent).toContain("99 formatting-normalized");
+    expect(offlineTooltip.textContent).toContain("43 cross-split overlap");
     fireEvent.keyDown(document, { key: "Escape" });
 
     // Zero "Not filtered" badges or Reset button when unfiltered
     expect(screen.queryByText(/Not filtered/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
 
-    // Strict Stage 1 / Stage 2 separation (never merged to 5,293) and zero raw .md filenames
+    // Strict dataset separation (never merged to 5,293), zero raw .md filenames, zero residual Stage/ML jargon
     const fullText = container.textContent ?? "";
     expect(fullText).not.toContain("5,293");
     expect(fullText).not.toContain("5293");
     expect(fullText).not.toMatch(/\.md\b/);
+    expect(fullText).not.toContain("Stage 1");
+    expect(fullText).not.toContain("Stage 2");
+    expect(fullText).not.toContain("Zero-Ham");
+    expect(fullText).not.toContain("Log10");
+    expect(fullText.toLowerCase()).not.toContain("boolean");
+    expect(fullText).not.toContain("fail-closed");
 
     // Uppercase HR formatting in select option & Policy Coverage Gap table
     const deptSelect = screen.getByLabelText("Department");
@@ -190,7 +201,7 @@ describe("EmailDashboardView", () => {
     const prioritySelect = screen.getByLabelText("Priority");
 
     const routedQueueCard = screen
-      .getByRole("heading", { name: "Routed Dev Queue" })
+      .getByRole("heading", { name: "Routed Email Sample" })
       .closest("div.rounded-xl") as HTMLElement;
     const attachmentRateCard = screen
       .getByRole("heading", { name: "Attachment Rate" })
@@ -214,10 +225,10 @@ describe("EmailDashboardView", () => {
       screen.getByText("7 attempts · attempted, not loss"),
     ).toBeTruthy();
     expect(
-      screen.getAllByText("Not filtered · Stage 2").length,
+      screen.getAllByText("Not filtered · Routing Sample").length,
     ).toBeGreaterThanOrEqual(2);
     expect(
-      screen.getAllByText("Not filtered · Stage 1").length,
+      screen.getAllByText("Not filtered · Spam Dataset").length,
     ).toBeGreaterThanOrEqual(2);
 
     // 2. Filter to HR -> uppercase "Filtered (HR · High Priority)" scope badge
@@ -230,12 +241,12 @@ describe("EmailDashboardView", () => {
     fireEvent.change(deptSelect, { target: { value: "spam" } });
     expect(within(routedQueueCard).getByText("0")).toBeTruthy();
     expect(
-      within(routedQueueCard).getByText("No matching Stage 2 dev records"),
+      within(routedQueueCard).getByText("No matching sample emails"),
     ).toBeTruthy();
     expect(within(attachmentRateCard).getByText("—")).toBeTruthy();
     expect(
       screen.getByText(
-        "No Stage 2 routed emails match the selected department and priority filters.",
+        "No routed sample emails match the selected department and priority filters.",
       ),
     ).toBeTruthy();
 
@@ -246,8 +257,10 @@ describe("EmailDashboardView", () => {
       ),
     ).toBeTruthy();
 
-    // Switch to Attachments by Dept tab and check empty state
-    fireEvent.click(screen.getByRole("tab", { name: "Attachments by Dept" }));
+    // Switch to Attachments by Department tab and check empty state
+    fireEvent.click(
+      screen.getByRole("tab", { name: "Attachments by Department" }),
+    );
     expect(
       screen.getByText(
         "No department attachment records match the selected department and priority filters.",
@@ -272,7 +285,7 @@ describe("EmailDashboardView", () => {
     expect(screen.queryByText(/Not filtered/)).toBeNull();
   }, 15000);
 
-  it("switches across Attachments by Dept, BEC Attempts (3 -> 7), and Top Keywords (5 -> 15 + Zero-Ham indicators)", async () => {
+  it("switches across Attachments by Department, BEC Attempts (3 -> 7), and Top Keywords (5 -> 15 + Spam-Only Keywords)", async () => {
     const bundle = buildFullBundle();
     const { container } = render(
       <EmailDashboardView
@@ -283,15 +296,19 @@ describe("EmailDashboardView", () => {
       />,
     );
 
-    // 1. Band 2 Right — Attachments by Dept tab
-    fireEvent.click(screen.getByRole("tab", { name: "Attachments by Dept" }));
+    // 1. Band 2 Right — Attachments by Department tab
+    fireEvent.click(
+      screen.getByRole("tab", { name: "Attachments by Department" }),
+    );
     const attachPanel = screen.getByRole("tabpanel", {
-      name: "Attachments by Dept",
+      name: "Attachments by Department",
     });
     expect(within(attachPanel).getByText("HR")).toBeTruthy();
     expect(within(attachPanel).getByText("66.7%")).toBeTruthy();
     expect(
-      within(attachPanel).getByText(/Reflects boolean has_attachment presence/),
+      within(attachPanel).getByText(
+        /Shows whether an attachment was flagged on the email/,
+      ),
     ).toBeTruthy();
 
     // 2. Band 3 Left — BEC Attempts (7): defaults to 3 rows, expands to 7, collapses back
@@ -299,35 +316,49 @@ describe("EmailDashboardView", () => {
     const becPanel = screen.getByRole("tabpanel", {
       name: "BEC Attempts (7)",
     });
-    expect(within(becPanel).getByText("dev_098")).toBeTruthy();
-    expect(within(becPanel).getByText("dev_156")).toBeTruthy();
-    expect(within(becPanel).queryByText("dev_272")).toBeNull();
-    expect(within(becPanel).getAllByText("spam · low").length).toBe(3);
+    expect(
+      within(becPanel).getByRole("columnheader", { name: "Routing Label" }),
+    ).toBeTruthy();
+    expect(within(becPanel).getByText("Sample #098")).toBeTruthy();
+    expect(within(becPanel).getByText("Sample #156")).toBeTruthy();
+    expect(within(becPanel).queryByText("Sample #272")).toBeNull();
+    expect(within(becPanel).queryByText(/dev_/)).toBeNull();
+    expect(within(becPanel).getAllByText("Spam · Low").length).toBe(3);
 
     fireEvent.click(
       within(becPanel).getByRole("button", { name: "Show all 7 attempts" }),
     );
-    expect(within(becPanel).getByText("dev_272")).toBeTruthy();
+    expect(within(becPanel).getByText("Sample #272")).toBeTruthy();
     expect(within(becPanel).getByText("$8,750.00")).toBeTruthy();
-    expect(within(becPanel).getAllByText("spam · low").length).toBe(7);
+    expect(within(becPanel).getAllByText("Spam · Low").length).toBe(7);
 
     fireEvent.click(
       within(becPanel).getByRole("button", { name: "Show fewer" }),
     );
-    expect(within(becPanel).queryByText("dev_272")).toBeNull();
+    expect(within(becPanel).queryByText("Sample #272")).toBeNull();
 
-    // 3. Band 3 Right — Top Keywords: defaults to 5 rows, expands to 15, renders 2-decimal aligned lift & Zero-Ham Exclusive Indicators
+    // 3. Band 3 Right — Spam Indicators & Keywords: Spam Patterns + Top Keywords (5 -> 15, 2-decimal lift, Spam-Only Keywords)
+    expect(
+      screen.getByRole("heading", { name: "Spam Indicators & Keywords" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Spam Patterns" })).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Top Keywords" }));
     const kwPanel = screen.getByRole("tabpanel", { name: "Top Keywords" });
+    expect(
+      within(kwPanel).getByRole("columnheader", { name: "In Spam" }),
+    ).toBeTruthy();
+    expect(
+      within(kwPanel).getByRole("columnheader", { name: "In Non-Spam" }),
+    ).toBeTruthy();
     expect(within(kwPanel).getByText("million")).toBeTruthy();
     expect(within(kwPanel).getByText("11.59x")).toBeTruthy();
     expect(within(kwPanel).getByText("11.50x")).toBeTruthy();
     expect(within(kwPanel).getByText("money")).toBeTruthy();
     expect(within(kwPanel).queryByText("news")).toBeNull();
 
-    // Zero-Ham Exclusive Indicators rendered dynamically
+    // Spam-Only Keywords rendered dynamically
     expect(
-      within(kwPanel).getByText("Zero-Ham Exclusive Indicators"),
+      within(kwPanel).getByText("Spam-Only Keywords (0% in Non-Spam)"),
     ).toBeTruthy();
     expect(within(kwPanel).getByText("meds (6.6%)")).toBeTruthy();
     expect(within(kwPanel).getByText("viagra (6.2%)")).toBeTruthy();

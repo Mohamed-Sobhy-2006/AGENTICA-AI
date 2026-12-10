@@ -113,16 +113,20 @@ describe("ExecutiveOverviewView", () => {
     ).toBeTruthy();
     expect(screen.getByText("7 Fraud Alerts")).toBeTruthy();
     expect(screen.getByText("$31.9K requested in emails")).toBeTruthy();
-    expect(screen.getByText("135.5% of Monthly Avg")).toBeTruthy();
+    expect(screen.getByText("Attempted · Not Loss")).toBeTruthy();
     expect(screen.getByText(/NOT confirmed financial loss/)).toBeTruthy();
 
-    // 3. Card 3 — Talent Pool (keeps hr_02 in tooltip note)
-    expect(screen.getByRole("heading", { name: "Talent Pool" })).toBeTruthy();
-    expect(screen.getByText("97.56%")).toBeTruthy();
-    expect(screen.getByText("2,050 CVs · Ready for review")).toBeTruthy();
+    // 3. Card 3 — Candidate CV Pool (plain-language screening readiness note)
+    expect(
+      screen.getByRole("heading", { name: "Candidate CV Pool" }),
+    ).toBeTruthy();
+    expect(screen.getByText("97.6%")).toBeTruthy();
+    expect(screen.getByText("2,050 CVs · Field completeness")).toBeTruthy();
     expect(screen.getByText("18 Duplicate Emails")).toBeTruthy();
     expect(screen.queryByText("hr_02 Ready")).toBeNull();
-    expect(screen.getByText(/Weighted hr_02 field readiness/)).toBeTruthy();
+    expect(
+      screen.getByText(/Weighted screening field readiness/),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open HR workspace" }));
     expect(onSelectDepartmentTab).toHaveBeenLastCalledWith("hr");
 
@@ -183,16 +187,26 @@ describe("ExecutiveOverviewView", () => {
     expect(screen.getByText("Info")).toBeTruthy();
     expect(
       screen.getByText(
-        /\$156\.1K mentioned in emails \(not in invoices\) · Fake domain: company-interna1-billing\.com/,
+        /\$31\.9K in 7 spoofed wire requests \(not in invoices\) · Fake domain: company-interna1-billing\.com/,
       ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Invoice Price Variances" }),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        /896 price spikes \(up to 10\.7x avg\) · Top vendor: Luxor Furniture \(\$20K\)/,
+        /896 cross-vendor price outliers for review · Top spend vendor: Luxor Furniture \(\$20K\)/,
       ),
     ).toBeTruthy();
     expect(
-      screen.getByText(/78 duplicate names · Top pair: C\+\+ & Python \(39\.02%\)/),
+      screen.getByRole("heading", {
+        name: "Duplicate Profiles & Incomplete CVs",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /78 duplicate names · 50 external CVs missing required fields/,
+      ),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Audit" }));
@@ -206,7 +220,7 @@ describe("ExecutiveOverviewView", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /Data notes & access rules \(4 restricted policies hidden · 0 invalid rows\)/,
+        name: /Data governance & access rules \(4 restricted policies withheld · 0 validation errors\)/,
       }),
     );
     expect(onOpenAiDrawer).toHaveBeenLastCalledWith("all");
@@ -303,7 +317,7 @@ describe("ExecutiveOverviewView", () => {
     expect(screen.getByText("YTD Unavailable")).toBeTruthy();
     expect(
       screen.getByRole("button", {
-        name: /2 invalid rows/,
+        name: /2 validation errors/,
       }),
     ).toBeTruthy();
   });
@@ -344,13 +358,13 @@ describe("ExecutiveOverviewView", () => {
       screen.getByRole("button", { name: "Review" }).hasAttribute("disabled"),
     ).toBe(true);
 
-    // Cross-module invalid rows are marked unavailable rather than fabricated as 0
+    // Cross-module validation errors are marked unavailable rather than fabricated as 0
     expect(
       screen.getByRole("button", {
-        name: /cross-module invalid row count unavailable/,
+        name: /cross-module validation error count unavailable/,
       }),
     ).toBeTruthy();
-    expect(screen.queryByText(/0 invalid rows/)).toBeNull();
+    expect(screen.queryByText(/0 validation errors/)).toBeNull();
   });
 
   it("renders the global error state and retries when all department snapshots fail", () => {
@@ -376,7 +390,7 @@ describe("ExecutiveOverviewView", () => {
       within(globalAlert).getByText("Executive Overview Unavailable"),
     ).toBeTruthy();
     expect(
-      within(globalAlert).getByText(/Finance, Email, and HR analytics snapshots/),
+      within(globalAlert).getByText(/Finance, Email, and HR analytics data/),
     ).toBeTruthy();
     fireEvent.click(within(globalAlert).getByRole("button", { name: /retry/i }));
     expect(onRetry).toHaveBeenCalledTimes(1);

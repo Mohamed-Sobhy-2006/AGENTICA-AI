@@ -252,7 +252,7 @@ export function FinanceWhatIfSimulator({
 
             <Card variant="subtle" className="p-3">
               <div className="font-sans text-xs font-medium text-fg-secondary">
-                Spend Delta vs. Baseline
+                Spend Change vs. Baseline
               </div>
               <div
                 data-testid="fin-v13-delta-usd"
@@ -284,7 +284,10 @@ export function FinanceWhatIfSimulator({
           </div>
 
           <p className="font-sans text-xs leading-relaxed text-fg-secondary">
-            {simulation.topVendorSavingsBasisNote}
+            {simulation.topVendorSavingsBasisNote.replace(
+              "NOT subtracted from projectedSpend.",
+              "not subtracted from Projected Invoice Spend.",
+            )}
           </p>
 
           <ul className="flex list-disc flex-col gap-1 ps-5 font-sans text-xs text-fg-muted">

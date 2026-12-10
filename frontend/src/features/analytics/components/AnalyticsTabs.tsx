@@ -80,7 +80,7 @@ export function AnalyticsTabs({
             aria-selected={isSelected}
             aria-controls={getAnalyticsTabPanelElementId(idPrefix, item.key)}
             aria-label={
-              item.hasError ? `${item.label} (snapshot error)` : undefined
+              item.hasError ? `${item.label} (data error)` : undefined
             }
             tabIndex={isSelected ? 0 : -1}
             onClick={() => onTabChange(item.key)}
@@ -96,7 +96,7 @@ export function AnalyticsTabs({
             {item.hasError ? (
               <span
                 aria-hidden="true"
-                title="Snapshot error"
+                title="Data error"
                 className="h-2 w-2 shrink-0 rounded-full bg-status-error-base"
               />
             ) : null}

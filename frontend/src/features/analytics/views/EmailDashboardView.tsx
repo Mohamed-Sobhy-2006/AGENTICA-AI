@@ -52,6 +52,15 @@ function formatWholeOrExactUsd(value: number): string {
     : formatUsd(normalized);
 }
 
+const EMAIL_SCOPE_BADGE_MAP: Readonly<Record<string, string>> = {
+  "Not filtered · Stage 2": "Not filtered · Routing Sample",
+  "Not filtered · Stage 1": "Not filtered · Spam Dataset",
+};
+
+function formatEmailScopeBadgeLabel(rawLabel: string): string {
+  return EMAIL_SCOPE_BADGE_MAP[rawLabel] ?? rawLabel;
+}
+
 export interface EmailDashboardViewProps {
   readonly status: "loading" | "ready";
   readonly bundle: AnalyticsBundle | null;
@@ -77,10 +86,10 @@ export function EmailDashboardView({
           <Skeleton className="h-8 w-full rounded-lg" />
         </Card>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiStatCard state="loading" label="Routed Dev Queue" />
+          <KpiStatCard state="loading" label="Routed Email Sample" />
           <KpiStatCard state="loading" label="Attachment Rate" />
           <KpiStatCard state="loading" label="BEC Spoofing Attempts" />
-          <KpiStatCard state="loading" label="Spam Corpus Rate" />
+          <KpiStatCard state="loading" label="Offline Spam Rate" />
         </div>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <ChartCard
@@ -149,7 +158,7 @@ export function EmailDashboardView({
 
   const attachmentCountLabel = `${formatInt(kpis.attachmentRate.attachmentCount)} emails`;
   const attachmentSubtitle = kpis.attachmentRate.isEmptySlice
-    ? "No records in active slice"
+    ? "No matching emails"
     : showFinPlusLegalAttachmentShare
       ? `${attachmentCountLabel} · ${formatAdaptivePct(kpis.attachmentRate.financePlusLegalShareOfSliceAttachmentsPct!, 1)} Finance + Legal`
       : attachmentCountLabel;
@@ -263,10 +272,10 @@ export function EmailDashboardView({
 
       {/* Band 1 — 4 Executive KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* KPI 1: Routed Dev Queue (Filtered Live — Stage 2) */}
+        {/* KPI 1: Routed Email Sample (Filtered Live) */}
         <KpiStatCard
           state="ready"
-          label="Routed Dev Queue"
+          label="Routed Email Sample"
           accentTone="navy"
           icon={
             <Inbox
@@ -278,22 +287,24 @@ export function EmailDashboardView({
           primaryMeta={
             kpis.routedQueue.isEmptySlice ||
             kpis.routedQueue.highPriorityPct === null
-              ? "No matching Stage 2 dev records"
+              ? "No matching sample emails"
               : `${formatInt(kpis.routedQueue.highPriorityCount)} high priority (${formatAdaptivePct(kpis.routedQueue.highPriorityPct, 1)})`
           }
           badge={
             kpis.isFiltered
               ? { text: kpis.scope.label, variant: "gold" }
-              : { text: "Stage 2 Dev Set", variant: "neutral" }
+              : { text: "Sample Routing Set", variant: "neutral" }
           }
-          sourceNote={`Stage 2 department routing development set (${kpis.scope.label}): ${formatInt(kpis.routedQueue.totalEmails)} of ${formatInt(kpis.routedQueue.stage2TotalEmails)} undated dev records (${formatPct(slice.shareOfStage2Pct)} of Stage 2${
+          sourceNote={`Department routing sample set${
+            kpis.isFiltered ? ` (${kpis.scope.label})` : ""
+          }: ${formatInt(kpis.routedQueue.totalEmails)} of ${formatInt(kpis.routedQueue.stage2TotalEmails)} undated sample emails (${formatPct(slice.shareOfStage2Pct)} of routing sample${
             kpis.routedQueue.highPriorityPct !== null
               ? `; exact high-priority rate ${formatPct(kpis.routedQueue.highPriorityPct)}`
               : ""
-          }). Not live enterprise inbox traffic; strictly separated from the Stage 1 offline spam corpus.`}
+          }). Not live enterprise inbox traffic; strictly separated from the offline spam evaluation set.`}
         />
 
-        {/* KPI 2: Attachment Rate (Filtered Live — Stage 2) */}
+        {/* KPI 2: Attachment Rate (Filtered Live) */}
         <KpiStatCard
           state="ready"
           label="Attachment Rate"
@@ -313,16 +324,19 @@ export function EmailDashboardView({
           badge={
             kpis.isFiltered
               ? { text: kpis.scope.label, variant: "gold" }
-              : { text: "Presence Flag Only", variant: "info" }
+              : { text: "Attachment Flag Only", variant: "info" }
           }
           sourceNote={`Exact attachment rate: ${
             kpis.attachmentRate.attachmentRatePct !== null
               ? formatPct(kpis.attachmentRate.attachmentRatePct)
-              : "Unavailable for empty slice"
-          } (${formatInt(kpis.attachmentRate.attachmentCount)} of ${formatInt(kpis.routedQueue.totalEmails)} emails). ${kpis.attachmentRate.note}`}
+              : "Unavailable for current filters"
+          } (${formatInt(kpis.attachmentRate.attachmentCount)} of ${formatInt(kpis.routedQueue.totalEmails)} emails). ${kpis.attachmentRate.note.replace(
+            "has_attachment flag",
+            "attachment presence indicator",
+          )}`}
         />
 
-        {/* KPI 3: BEC Spoofing Attempts (NEVER Filtered — Stage 2 Full Snapshot) */}
+        {/* KPI 3: BEC Spoofing Attempts (NEVER Filtered — Full Routing Sample) */}
         <KpiStatCard
           state="ready"
           label="BEC Spoofing Attempts"
@@ -344,7 +358,9 @@ export function EmailDashboardView({
           badge={
             kpis.isFiltered
               ? {
-                  text: kpis.becAttempts.nonFilteredScopeLabel,
+                  text: formatEmailScopeBadgeLabel(
+                    kpis.becAttempts.nonFilteredScopeLabel,
+                  ),
                   variant: "neutral",
                 }
               : {
@@ -353,13 +369,13 @@ export function EmailDashboardView({
                   dot: true,
                 }
           }
-          sourceNote={`Exact validated single-amount BEC total: ${formatUsd(kpis.becAttempts.validatedSingleAmountBecTotalUsd)} across ${formatInt(kpis.becAttempts.totalBecAttempts)} spoofed attempts (range ${formatUsd(kpis.becAttempts.minSingleAmountAttemptUsd)}–${formatUsd(kpis.becAttempts.maxSingleAmountAttemptUsd)}, avg ${formatUsd(kpis.becAttempts.avgSingleAmountAttemptUsd)}; ${formatPct(kpis.becAttempts.shareOfStage2Pct)} of Stage 2). ${kpis.becAttempts.disclaimer} ${kpis.becAttempts.datasetLabelPriorityNote}`}
+          sourceNote={`Exact validated single-amount BEC total: ${formatUsd(kpis.becAttempts.validatedSingleAmountBecTotalUsd)} across ${formatInt(kpis.becAttempts.totalBecAttempts)} spoofed attempts (range ${formatUsd(kpis.becAttempts.minSingleAmountAttemptUsd)}–${formatUsd(kpis.becAttempts.maxSingleAmountAttemptUsd)}, avg ${formatUsd(kpis.becAttempts.avgSingleAmountAttemptUsd)}; ${formatPct(kpis.becAttempts.shareOfStage2Pct)} of routing sample). Sums only validated single-amount BEC attempts extracted from the routing sample text. Represents spoofed BEC attempts identified — NOT confirmed financial loss and NOT confirmed system-blocked events. All ${formatInt(kpis.becAttempts.totalBecAttempts)} attempts are tagged as spam with low priority in the sample dataset despite urgent executive wire-transfer subjects; this reflects dataset labeling only and does NOT prove live system blocking.`}
         />
 
-        {/* KPI 4: Spam Corpus Rate (NEVER Filtered — Stage 1 Offline Corpus) */}
+        {/* KPI 4: Offline Spam Rate (NEVER Filtered — Offline Benchmark) */}
         <KpiStatCard
           state="ready"
-          label="Spam Corpus Rate"
+          label="Offline Spam Rate"
           accentTone="gold"
           icon={
             <Database
@@ -375,16 +391,17 @@ export function EmailDashboardView({
           badge={
             kpis.isFiltered
               ? {
-                  text: kpis.spamCorpusRate.nonFilteredScopeLabel,
+                  text: formatEmailScopeBadgeLabel(
+                    kpis.spamCorpusRate.nonFilteredScopeLabel,
+                  ),
                   variant: "neutral",
                 }
               : {
-                  text: `Balanced ${splitTargetsRatioLabel} Split`,
-                  variant: "success",
-                  dot: true,
+                  text: "Offline Benchmark",
+                  variant: "neutral",
                 }
           }
-          sourceNote={`Offline Stage 1 evaluation corpus (not live inbox traffic): ${formatPct(kpis.spamCorpusRate.stage1SpamPct)} spam (${formatInt(kpis.spamCorpusRate.stage1SpamCount)}) vs. ${formatPct(kpis.spamCorpusRate.stage1HamPct)} ham (${formatInt(kpis.spamCorpusRate.stage1HamCount)}) across ${formatInt(kpis.spamCorpusRate.stage1TotalEmails)} records. Split status (${splitTargetsRatioLabel}): ${kpis.spamCorpusRate.splitStatus}. Data quality: ${formatInt(kpis.spamCorpusRate.exactDuplicatesExcluded)} exact duplicates excluded, ${formatInt(kpis.spamCorpusRate.whitespaceNormalizedNearDuplicateGroups)} whitespace-normalized near-duplicate groups (${formatInt(kpis.spamCorpusRate.crossSplitNearDuplicateOverlapGroups)} cross-split overlap groups).`}
+          sourceNote={`Offline spam evaluation dataset (not live inbox traffic): ${formatPct(kpis.spamCorpusRate.stage1SpamPct)} spam (${formatInt(kpis.spamCorpusRate.stage1SpamCount)}) vs. ${formatPct(kpis.spamCorpusRate.stage1HamPct)} non-spam (${formatInt(kpis.spamCorpusRate.stage1HamCount)}) across ${formatInt(kpis.spamCorpusRate.stage1TotalEmails)} records. Split parity (${splitTargetsRatioLabel}): ${kpis.spamCorpusRate.splitStatus}. Data quality: ${formatInt(kpis.spamCorpusRate.exactDuplicatesExcluded)} exact duplicates excluded, ${formatInt(kpis.spamCorpusRate.whitespaceNormalizedNearDuplicateGroups)} formatting-normalized near-duplicate groups (${formatInt(kpis.spamCorpusRate.crossSplitNearDuplicateOverlapGroups)} cross-split overlap groups).`}
         />
       </div>
 

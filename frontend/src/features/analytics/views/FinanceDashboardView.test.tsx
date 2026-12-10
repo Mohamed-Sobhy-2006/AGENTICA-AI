@@ -89,15 +89,16 @@ describe("FinanceDashboardView", () => {
       />,
     );
 
-    // Header contract & Ask Finance AI trigger
+    // Accessible sr-only h2 preserved; redundant masthead & Ask Finance AI CTA omitted
     expect(
       screen.getByRole("heading", {
         level: 2,
         name: "Finance Department Overview",
       }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Ask Finance AI" }));
-    expect(onOpenAiDrawer).toHaveBeenLastCalledWith("finance");
+    expect(
+      screen.queryByRole("button", { name: "Ask Finance AI" }),
+    ).toBeNull();
 
     // Band 1 — Compact KPI headlines matching Executive Overview
     expect(
@@ -108,21 +109,24 @@ describe("FinanceDashboardView", () => {
     expect(screen.getByText("-3.75% YTD")).toBeTruthy();
 
     expect(
-      screen.getByRole("heading", { name: "Monthly Average" }),
+      screen.getByRole("heading", { name: "Avg. Monthly Spend" }),
     ).toBeTruthy();
     expect(screen.getByText("$23.5K")).toBeTruthy();
-    expect(screen.getByText("12-month total: $279.6K")).toBeTruthy();
-    expect(screen.getByText("Nov pacing: ~$23.9K")).toBeTruthy();
+    expect(
+      screen.getByText("22 complete months · Trailing 12m: $279.6K"),
+    ).toBeTruthy();
+    expect(screen.getByText("Jan 2025 – Oct 2026")).toBeTruthy();
+    expect(screen.queryByText(/Nov pacing/)).toBeNull();
 
     expect(
-      screen.getByRole("heading", { name: "Vendor Spread" }),
+      screen.getByRole("heading", { name: "Vendor Concentration" }),
     ).toBeTruthy();
-    expect(screen.getByText("Well Spread")).toBeTruthy();
+    expect(screen.getByText("Diversified")).toBeTruthy();
     expect(screen.getByText("30 vendors · Top 5 = 18.1%")).toBeTruthy();
     expect(screen.getByText("HHI 334.5")).toBeTruthy();
 
     expect(
-      screen.getByRole("heading", { name: "Amounts in Emails" }),
+      screen.getByRole("heading", { name: "Email Amounts" }),
     ).toBeTruthy();
     expect(screen.getByText("$156.1K")).toBeTruthy();
     expect(screen.getByText("40 finance emails")).toBeTruthy();
@@ -155,9 +159,11 @@ describe("FinanceDashboardView", () => {
     expect(invoiceInfoBtn.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("tooltip")).toBeNull();
 
-    // Exact cent-level figures remain accessible for Monthly Average & Amounts in Emails
+    // Exact cent-level figures remain accessible for Avg. Monthly Spend & Email-Referenced Amounts
     fireEvent.click(
-      screen.getByRole("button", { name: "Monthly Average methodology note" }),
+      screen.getByRole("button", {
+        name: "Avg. Monthly Spend methodology note",
+      }),
     );
     expect(screen.getByRole("tooltip").textContent).toContain("$23,510.26");
     expect(screen.getByRole("tooltip").textContent).toContain("$279,587.14");
@@ -165,23 +171,39 @@ describe("FinanceDashboardView", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Amounts in Emails methodology note",
+        name: "Email Amounts methodology note",
       }),
     );
     expect(screen.getByRole("tooltip").textContent).toContain("$156,100.00");
     fireEvent.keyDown(document, { key: "Escape" });
 
-    // Band 2 Left — Spending Over Time (2025 vs 2026 -> By Quarter + Data table toggle)
+    // Band 2 Left — Monthly Spend Trend (2025 vs 2026 -> By Quarter + Data table toggle)
     expect(
-      screen.getByRole("heading", { name: "Spending Over Time" }),
+      screen.getByRole("heading", { name: "Monthly Spend Trend" }),
     ).toBeTruthy();
     expect(container.querySelectorAll("svg.recharts-surface").length).toBe(1);
-    expect(screen.getByText("Nov* Partial")).toBeTruthy();
+    expect(
+      screen.getAllByText("Nov* Partial").length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByText("Nov* 30d Run-Rate").length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByText(
+        "Nov* actual: $11,956.75 (15/30 days, through Nov 15, 2026). Run-rate is not a forecast.",
+      ),
+    ).toBeTruthy();
 
+    expect(
+      container.querySelectorAll(".recharts-area-dots circle").length,
+    ).toBe(10);
     const lineDotCounts = Array.from(
       container.querySelectorAll(".recharts-line-dots"),
     ).map((dotsGroup) => dotsGroup.querySelectorAll("circle").length);
-    expect(lineDotCounts).toEqual([12, 10, 1, 1]);
+    expect(lineDotCounts).toEqual([12, 1, 1]);
+    expect(
+      container.querySelectorAll(".recharts-reference-line").length,
+    ).toBe(1);
 
     const dataTableBtn = screen.getByRole("button", { name: "Data table" });
     fireEvent.click(dataTableBtn);
@@ -191,10 +213,18 @@ describe("FinanceDashboardView", () => {
     fireEvent.click(screen.getByRole("tab", { name: "By Quarter" }));
     expect(screen.getByText("2026-Q4*")).toBeTruthy();
     expect(
-      screen.getByText(/2026-Q4\* covers Oct plus 15 days of Nov/),
+      screen.getByText("2026-Q4* reflects partial quarter through Nov 15, 2026"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "2026-Q4* covers Oct plus 15 days of Nov through Nov 15, 2026.",
+      ),
     ).toBeTruthy();
 
-    // Band 2 Right — Where Spend Goes (By Sector horizontal bars + Top Vendors show all toggle)
+    // Band 2 Right — Spend Distribution (By Sector horizontal bars + Top Vendors show all toggle)
+    expect(
+      screen.getByRole("heading", { name: "Spend Distribution" }),
+    ).toBeTruthy();
     const sectorsPanel = screen.getByRole("tabpanel", {
       name: "By Sector (5)",
     });
@@ -202,7 +232,20 @@ describe("FinanceDashboardView", () => {
       within(sectorsPanel).getByText("Industrial & Construction"),
     ).toBeTruthy();
 
+    expect(
+      screen.getByText("Spend share across mapped vendor sectors."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Derived static vendor-to-sector mapping (not part of the source invoice ledger or ERP vendor master).",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/invoices\.csv/)).toBeNull();
+
     fireEvent.click(screen.getByRole("tab", { name: "Top Vendors (30)" }));
+    expect(
+      screen.getByText("Ranked vendor spend (30 active vendors)."),
+    ).toBeTruthy();
     const vendorsPanel = screen.getByRole("tabpanel", {
       name: "Top Vendors (30)",
     });
@@ -228,7 +271,7 @@ describe("FinanceDashboardView", () => {
     expect(screen.getByText(/requires PO & GRN/)).toBeTruthy();
     expect(
       screen.getByText(
-        /Ledger invoices and email mentions use independent bases/,
+        /Ledger invoices and email mentions are tracked separately/,
       ),
     ).toBeTruthy();
 
@@ -236,7 +279,8 @@ describe("FinanceDashboardView", () => {
     expect(
       screen.getByText("Invoice Approval & Accounts Payable Policy"),
     ).toBeTruthy();
-    expect(screen.getByText(/Effective 2026-01-15/)).toBeTruthy();
+    expect(screen.getByText(/Effective Jan 15, 2026/)).toBeTruthy();
+    expect(screen.getByText(/Effective Feb 1, 2026/)).toBeTruthy();
     expect(screen.queryByText(/finance_01_invoice_approval\.md/)).toBeNull();
     expect(screen.queryByText(/finance_02_travel_expenses\.md/)).toBeNull();
     expect(
@@ -244,11 +288,11 @@ describe("FinanceDashboardView", () => {
     ).toBeTruthy();
     expect(
       screen.queryByText(
-        /Ledger invoices and email mentions use independent bases/,
+        /Ledger invoices and email mentions are tracked separately/,
       ),
     ).toBeNull();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Scanned PDFs" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Scanned Documents" }));
     expect(screen.getByText("Matched Digital PDFs")).toBeTruthy();
     expect(screen.getByText("Matched to invoice ledger")).toBeTruthy();
     expect(screen.getByText("Isolated Scanned Images")).toBeTruthy();
@@ -256,7 +300,7 @@ describe("FinanceDashboardView", () => {
     expect(screen.queryByText(/invoice_labels\.json/)).toBeNull();
     expect(screen.queryByText(/invoice_labels_51_100\.json/)).toBeNull();
     expect(
-      screen.getByText(/strictly excluded from financial totals/),
+      screen.getByText(/excluded from financial totals/),
     ).toBeTruthy();
 
     // Zero WCAG / ARIA accessibility violations
@@ -289,14 +333,14 @@ describe("FinanceDashboardView", () => {
     expect(screen.getByText("$89.3K")).toBeTruthy();
     expect(
       screen.getByText(
-        "5 vendors · All 5 vendors · Within sector · Min HHI: 2,000",
+        "5 vendors · All 5 vendors · Within sector · Even-split HHI: 2,000",
       ),
     ).toBeTruthy();
 
     // Non-sliced cards stay invariant and now surface Full Ledger scope indicators
     expect(screen.getByText("$23.5K")).toBeTruthy();
     expect(
-      screen.getByText("12-month total: $279.6K · Full Ledger"),
+      screen.getByText("22 complete months · Full Ledger"),
     ).toBeTruthy();
     expect(screen.getByText("$156.1K")).toBeTruthy();
     expect(screen.getByText("40 finance emails · Full Ledger")).toBeTruthy();
@@ -325,12 +369,12 @@ describe("FinanceDashboardView", () => {
     // 3. Reset Filters restores compact baseline & hides Full Ledger noise again
     fireEvent.click(screen.getByRole("button", { name: "Reset Filters" }));
     expect(screen.getByText("$529.2K")).toBeTruthy();
-    expect(screen.getByText("Well Spread")).toBeTruthy();
+    expect(screen.getByText("Diversified")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reset Filters" })).toBeNull();
     expect(screen.queryByText("Full Ledger")).toBeNull();
   }, 15000);
 
-  it("defaults Price Checks to Review to 3 rows, expands/collapses dynamically, scopes callouts per tab, and toggles the simulator", async () => {
+  it("defaults Price Variance Review to 3 rows, expands/collapses dynamically, scopes callouts per tab, and toggles the simulator", async () => {
     const bundle = buildFullBundle();
     const onOpenAiDrawer = vi.fn();
 
@@ -344,13 +388,16 @@ describe("FinanceDashboardView", () => {
     );
 
     // Defaults to top 3 rows (row 4 INV-2025-001085 is hidden until expanded)
-    expect(screen.getByText("Product #190")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Price Variance Review" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Item #190")).toBeTruthy();
     expect(screen.queryByText("INV-2025-001085")).toBeNull();
     expect(
-      screen.getByText(/Unit-price IQR spikes occur on small quantities/),
+      screen.getByText(/Unit-price outliers occur on small quantities/),
     ).toBeTruthy();
     expect(
-      screen.getByText("Global unit-price IQR flags: 906 (all qty = 1–2)"),
+      screen.getByText("Cross-vendor unit-price outliers: 906 (all qty 1–2)"),
     ).toBeTruthy();
     expect(screen.queryByText(/P95 active-day threshold/)).toBeNull();
 
@@ -366,22 +413,23 @@ describe("FinanceDashboardView", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Same Item (896)" }));
     expect(screen.getByText("INV-2026-002918")).toBeTruthy();
     expect(
-      screen.getByText(/Unit-price IQR spikes occur on small quantities/),
+      screen.getByText(/Unit-price outliers occur on small quantities/),
     ).toBeTruthy();
     expect(screen.queryByText(/P95 active-day threshold/)).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "High-Spend Days (35)" }));
     expect(screen.getByText("2025-06-11")).toBeTruthy();
+    expect(screen.getByText("Flagged Spend Days:")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Show more (32 more)" }),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        /Active-day mean \$773\.66, P95 \$1,197\.34; P95 and Z-Score > 2\.0 flag statistical spikes, not confirmed incidents\./,
+        /Active-day mean \$773\.66, P95 \$1,197\.34; 95th-percentile \(P95\) and statistical spike \(Z-Score > 2\.0\) rules flag unusual spend days, not confirmed incidents\./,
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByText(/Unit-price IQR spikes occur on small quantities/),
+      screen.queryByText(/Unit-price outliers occur on small quantities/),
     ).toBeNull();
     expect(
       screen.getByText("P95 active-day threshold: $1,197.34"),
@@ -399,6 +447,10 @@ describe("FinanceDashboardView", () => {
     expect(screen.getByTestId("fin-v13-projected-spend").textContent).toBe(
       "$529,182.36",
     );
+    expect(screen.getByText("Spend Change vs. Baseline")).toBeTruthy();
+    expect(
+      screen.getByText(/not subtracted from Projected Invoice Spend\./),
+    ).toBeTruthy();
     fireEvent.change(
       screen.getByRole("slider", { name: /Unit Price Change \(%\) slider/i }),
       { target: { value: "-10" } },

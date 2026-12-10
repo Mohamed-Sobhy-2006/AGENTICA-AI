@@ -105,7 +105,7 @@ export function ExecutiveOverviewView({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiStatCard state="loading" label="Invoice Spend" />
           <KpiStatCard state="loading" label="Email Security" />
-          <KpiStatCard state="loading" label="Talent Pool" />
+          <KpiStatCard state="loading" label="Candidate CV Pool" />
           <KpiStatCard state="loading" label="Policy Coverage" />
         </div>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -135,7 +135,7 @@ export function ExecutiveOverviewView({
     return (
       <DepartmentErrorState
         title="Executive Overview Unavailable"
-        message="Finance, Email, and HR analytics snapshots could not be loaded or validated. Please retry snapshot loading."
+        message="Finance, Email, and HR analytics data could not be loaded or verified. Please retry."
         onRetry={onRetry}
       />
     );
@@ -188,16 +188,27 @@ export function ExecutiveOverviewView({
   const canOpenEmail = visibleDepartments.includes("email");
   const canOpenHr = visibleDepartments.includes("hr");
 
+  const incompleteExternalCvsCount =
+    bundle.hr.status === "ready"
+      ? bundle.hr.data.resumeCorpus.layoutFamilies
+          .filter((family) => family.layoutFamily === "real_kaggle")
+          .reduce(
+            (sum, family) =>
+              sum + Math.max(0, family.cvCount - family.completeRubricCount),
+            0,
+          )
+      : null;
+
   const guardrailsFooterSummary = (() => {
     const withheldPart =
       govKpi.aboveCeilingWithheldCount !== null
-        ? `${formatInt(govKpi.aboveCeilingWithheldCount)} restricted policies hidden`
-        : "policy access audit unavailable";
+        ? `${formatInt(govKpi.aboveCeilingWithheldCount)} restricted policies withheld`
+        : "restricted policy count unavailable";
     const rejectedPart =
       govKpi.totalSchemaRejectedRecords !== null
-        ? `${formatInt(govKpi.totalSchemaRejectedRecords)} invalid rows`
-        : "cross-module invalid row count unavailable";
-    return `Data notes & access rules (${withheldPart} · ${rejectedPart})`;
+        ? `${formatInt(govKpi.totalSchemaRejectedRecords)} validation errors`
+        : "cross-module validation error count unavailable";
+    return `Data governance & access rules (${withheldPart} · ${rejectedPart})`;
   })();
 
   return (
@@ -268,10 +279,7 @@ export function ExecutiveOverviewView({
             primaryValue={`${formatInt(emailKpi.becAttemptCount)} Fraud Alerts`}
             primaryMeta={`${formatCompactUsd(emailKpi.becAttemptedUsd)} requested in emails`}
             badge={{
-              text:
-                emlV01.status === "ready"
-                  ? `${emlV01.ratioPct.toFixed(1)}% of Monthly Avg`
-                  : "Scale Ratio Unavailable",
+              text: "Attempted · Not Loss",
               variant: "warning",
               dot: true,
             }}
@@ -287,18 +295,18 @@ export function ExecutiveOverviewView({
           />
         )}
 
-        {/* Card 3 — Talent Pool */}
+        {/* Card 3 — Candidate CV Pool */}
         {hrKpi.status === "error" ? (
           <KpiStatCard
             state="error"
-            label="Talent Pool"
+            label="Candidate CV Pool"
             message={hrKpi.message}
             onRetry={onRetry}
           />
         ) : (
           <KpiStatCard
             state="ready"
-            label="Talent Pool"
+            label="Candidate CV Pool"
             accentTone="info"
             icon={
               <Users
@@ -306,13 +314,13 @@ export function ExecutiveOverviewView({
                 className="h-4 w-4 text-status-info-base"
               />
             }
-            primaryValue={formatPct(hrKpi.completeRubricPct)}
-            primaryMeta={`${formatInt(hrKpi.totalCvs)} CVs · Ready for review`}
+            primaryValue={formatPct(hrKpi.completeRubricPct, 1)}
+            primaryMeta={`${formatInt(hrKpi.totalCvs)} CVs · Field completeness`}
             badge={{
               text: `${formatInt(hrKpi.duplicateEmailCount)} Duplicate Emails`,
               variant: "info",
             }}
-            sourceNote={`${hrKpi.sourceNote} Weighted hr_02 field readiness: ${formatPct(hrKpi.weightedFieldReadinessPct)}; company field completeness: ${formatPct(hrKpi.companyCompletenessPct)}. PII-safe aggregate audit flagged ${formatInt(hrKpi.duplicateEmailCount)} duplicate email rows.`}
+            sourceNote={`${hrKpi.sourceNote} Weighted screening field readiness: ${formatPct(hrKpi.weightedFieldReadinessPct)}; company field completeness: ${formatPct(hrKpi.companyCompletenessPct)}. Aggregate privacy check flagged ${formatInt(hrKpi.duplicateEmailCount)} duplicate email rows.`}
             actionLabel={canOpenHr ? "Open HR workspace" : undefined}
             onAction={canOpenHr ? () => onSelectDepartmentTab("hr") : undefined}
           />
@@ -496,7 +504,7 @@ export function ExecutiveOverviewView({
                     />
                   ) : null}
                   <Area
-                    type="monotone"
+                    type="linear"
                     dataKey="spendUsd"
                     name="Monthly Spend"
                     stroke={CHART_TOKENS.series1}
@@ -616,27 +624,34 @@ export function ExecutiveOverviewView({
             <CardContent className="flex flex-col gap-3">
               {/* 1. Suspicious Emails & Spoofing (High Priority — Email) */}
               <div className="flex items-start justify-between gap-3 rounded-lg border border-border-token-subtle/80 border-s-[3px] border-s-status-error-base bg-surface-subtle/55 p-3.5">
-                <div className="flex min-w-0 items-start gap-2.5">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
                   <ShieldAlert
                     aria-hidden="true"
                     strokeWidth={ICON_STROKE_WIDTH.default}
                     className="mt-0.5 h-4 w-4 shrink-0 text-status-error-base"
                   />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                       <h4 className="font-sans text-xs font-semibold text-fg-primary">
                         Suspicious Emails &amp; Spoofing
                       </h4>
-                      <Badge variant="error" shape="pill" size="sm">
+                      <Badge
+                        variant="error"
+                        shape="pill"
+                        size="sm"
+                        className="shrink-0 whitespace-nowrap"
+                      >
                         High Priority
                       </Badge>
                     </div>
                     {anomalies.unverifiedEmailAndSpoofing.status === "ready" ? (
                       <p className="mt-1 font-sans text-xs leading-relaxed text-fg-secondary">
-                        {anomalies.unverifiedEmailAndSpoofing
-                          .reportedEmailAmountUsd !== null
-                          ? `${formatCompactUsd(anomalies.unverifiedEmailAndSpoofing.reportedEmailAmountUsd)} mentioned in emails (not in invoices)`
-                          : "Email financial mentions unavailable"}
+                        {emailKpi.status === "ready"
+                          ? `${formatCompactUsd(emailKpi.becAttemptedUsd)} in ${formatInt(emailKpi.becAttemptCount)} spoofed wire requests (not in invoices)`
+                          : anomalies.unverifiedEmailAndSpoofing
+                                .reportedEmailAmountUsd !== null
+                            ? `${formatCompactUsd(anomalies.unverifiedEmailAndSpoofing.reportedEmailAmountUsd)} mentioned in finance emails (not in invoices)`
+                            : "Spoofed wire details unavailable"}
                         {" · "}
                         {anomalies.unverifiedEmailAndSpoofing.spoofedDomain
                           ? `Fake domain: ${anomalies.unverifiedEmailAndSpoofing.spoofedDomain}`
@@ -669,20 +684,25 @@ export function ExecutiveOverviewView({
                 </Button>
               </div>
 
-              {/* 2. Unusual Invoice Prices (Medium — Finance) */}
+              {/* 2. Invoice Price Variances (Medium — Finance) */}
               <div className="flex items-start justify-between gap-3 rounded-lg border border-border-token-subtle/80 border-s-[3px] border-s-status-warning-base bg-surface-subtle/55 p-3.5">
-                <div className="flex min-w-0 items-start gap-2.5">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
                   <TrendingUp
                     aria-hidden="true"
                     strokeWidth={ICON_STROKE_WIDTH.default}
                     className="mt-0.5 h-4 w-4 shrink-0 text-status-warning-base"
                   />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                       <h4 className="font-sans text-xs font-semibold text-fg-primary">
-                        Unusual Invoice Prices
+                        Invoice Price Variances
                       </h4>
-                      <Badge variant="warning" shape="pill" size="sm">
+                      <Badge
+                        variant="warning"
+                        shape="pill"
+                        size="sm"
+                        className="shrink-0 whitespace-nowrap"
+                      >
                         Medium
                       </Badge>
                     </div>
@@ -691,12 +711,8 @@ export function ExecutiveOverviewView({
                         {formatInt(
                           anomalies.pricingOutliers.withinProductOutlierCount,
                         )}{" "}
-                        price spikes (up to{" "}
-                        {anomalies.pricingOutliers.maxWithinProductMultiplier.toFixed(
-                          1,
-                        )}
-                        x avg) · Top vendor:{" "}
-                        {anomalies.pricingOutliers.topVendorName} (
+                        cross-vendor price outliers for review · Top spend
+                        vendor: {anomalies.pricingOutliers.topVendorName} (
                         {formatCompactUsd(
                           anomalies.pricingOutliers.topVendorSpendUsd,
                         )}
@@ -727,20 +743,25 @@ export function ExecutiveOverviewView({
                 </Button>
               </div>
 
-              {/* 3. Duplicate Profiles & Skill Mix (Info — HR) */}
+              {/* 3. Duplicate Profiles & Incomplete CVs (Info — HR) */}
               <div className="flex items-start justify-between gap-3 rounded-lg border border-border-token-subtle/80 border-s-[3px] border-s-status-info-base bg-surface-subtle/55 p-3.5">
-                <div className="flex min-w-0 items-start gap-2.5">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
                   <Users
                     aria-hidden="true"
                     strokeWidth={ICON_STROKE_WIDTH.default}
                     className="mt-0.5 h-4 w-4 shrink-0 text-status-info-base"
                   />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                       <h4 className="font-sans text-xs font-semibold text-fg-primary">
-                        Duplicate Profiles &amp; Skill Mix
+                        Duplicate Profiles &amp; Incomplete CVs
                       </h4>
-                      <Badge variant="info" shape="pill" size="sm">
+                      <Badge
+                        variant="info"
+                        shape="pill"
+                        size="sm"
+                        className="shrink-0 whitespace-nowrap"
+                      >
                         Info
                       </Badge>
                     </div>
@@ -749,10 +770,10 @@ export function ExecutiveOverviewView({
                         {formatInt(
                           anomalies.identityAndSkillSkew.duplicateNameCount,
                         )}{" "}
-                        duplicate names · Top pair:{" "}
-                        {anomalies.identityAndSkillSkew.topSkillPair
-                          ? `${anomalies.identityAndSkillSkew.topSkillPair.skillA} & ${anomalies.identityAndSkillSkew.topSkillPair.skillB} (${formatPct(anomalies.identityAndSkillSkew.topSkillPair.sharePct)})`
-                          : "Skill mix unavailable"}
+                        duplicate names ·{" "}
+                        {incompleteExternalCvsCount !== null
+                          ? `${formatInt(incompleteExternalCvsCount)} external CVs missing required fields`
+                          : "incomplete CV count unavailable"}
                       </p>
                     ) : (
                       <p className="mt-1 font-sans text-xs text-status-error-fg">

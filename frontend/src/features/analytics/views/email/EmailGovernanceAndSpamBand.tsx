@@ -36,6 +36,35 @@ type Stage1CardTab = "signals" | "keywords";
 const BEC_DEFAULT_VISIBLE_ROWS = 3;
 const KEYWORDS_DEFAULT_VISIBLE_ROWS = 5;
 
+const EMAIL_SCOPE_BADGE_MAP: Readonly<Record<string, string>> = {
+  "Not filtered · Stage 2": "Not filtered · Routing Sample",
+  "Not filtered · Stage 1": "Not filtered · Spam Dataset",
+};
+
+const SHORT_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function formatIsoDateShort(raw: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!match) return raw;
+  const utcDate = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  return Number.isNaN(utcDate.getTime()) ? raw : SHORT_DATE_FORMATTER.format(utcDate);
+}
+
+function formatBecSampleId(rawId: string): string {
+  return rawId.replace(/^dev_/i, "Sample #");
+}
+
+function formatEmailScopeBadgeLabel(rawLabel: string): string {
+  return EMAIL_SCOPE_BADGE_MAP[rawLabel] ?? rawLabel;
+}
+
 function formatLiftRatio(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "Undefined";
   const rounded = Number(value.toFixed(2));
@@ -92,13 +121,13 @@ export function EmailGovernanceAndSpamBand({
                 <CardTitle as="h3">Governance &amp; BEC Risk</CardTitle>
                 <CardDescription className="mt-1">
                   {govTab === "coverage"
-                    ? "L1–L2 policy coverage compared against Stage 2 high-priority department demand."
-                    : "Spoofed executive wire-transfer attempts detected in the Stage 2 dev set."}
+                    ? "Public L1–L2 policy coverage compared with high-priority email volume by department."
+                    : "Spoofed executive wire-transfer attempts found in the sample routing set."}
                 </CardDescription>
               </div>
               {isFiltered ? (
                 <Badge variant="neutral" shape="pill" size="sm">
-                  {governance.nonFilteredScopeLabel}
+                  {formatEmailScopeBadgeLabel(governance.nonFilteredScopeLabel)}
                 </Badge>
               ) : null}
             </div>
@@ -158,7 +187,7 @@ export function EmailGovernanceAndSpamBand({
                     <table className="w-full border-collapse text-start font-sans text-xs">
                       <caption className="sr-only">
                         Department governance document coverage compared against
-                        Stage 2 high-priority email volume
+                        high-priority sample email volume
                       </caption>
                       <thead>
                         <tr className="border-b border-border-token-subtle text-fg-secondary">
@@ -285,7 +314,8 @@ export function EmailGovernanceAndSpamBand({
                                   <span className="capitalize">
                                     {doc.documentType}
                                   </span>{" "}
-                                  · Effective {doc.effectiveDate}
+                                  · Effective{" "}
+                                  {formatIsoDateShort(doc.effectiveDate)}
                                 </div>
                               </div>
                             </div>
@@ -301,7 +331,7 @@ export function EmailGovernanceAndSpamBand({
                   <DisclosureBanner
                     variant="warning"
                     title={`${formatAdaptivePct(governance.coverageGap.legalPlusSupportHighPrioritySharePct, 1)} Urgent Gap (${formatInt(governance.coverageGap.legalPlusSupportHighPriorityCount)}/${formatInt(totalMatrixHighPriority)})`}
-                    description={`${governance.coverageGap.uncoveredOperationalDepartments.map(formatCategoryDepartmentLabel).join(" & ")} have 0 published L1–L2 governance docs; ${formatInt(governance.coverageGap.excludedAboveCeilingPolicyCount)} restricted L3–L4 policies are withheld fail-closed.`}
+                    description={`${governance.coverageGap.uncoveredOperationalDepartments.map(formatCategoryDepartmentLabel).join(" & ")} have 0 published L1–L2 policies; ${formatInt(governance.coverageGap.excludedAboveCeilingPolicyCount)} restricted L3–L4 policies are withheld and require role-based access.`}
                   />
                 </>
               ) : (
@@ -309,7 +339,7 @@ export function EmailGovernanceAndSpamBand({
                   <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-start font-sans text-xs">
                       <caption className="sr-only">
-                        BEC spoofing attempts identified in Stage 2 routing dev
+                        BEC spoofing attempts identified in sample routing
                         dataset
                       </caption>
                       <thead>
@@ -321,7 +351,7 @@ export function EmailGovernanceAndSpamBand({
                             Spoofed Sender &amp; Subject
                           </th>
                           <th scope="col" className="px-2 py-2 font-semibold">
-                            Dev Labels
+                            Routing Label
                           </th>
                           <th
                             scope="col"
@@ -334,8 +364,8 @@ export function EmailGovernanceAndSpamBand({
                       <tbody className="divide-y divide-border-token-subtle/70 text-fg-primary">
                         {visibleBecCases.map((item) => (
                           <tr key={item.emailId}>
-                            <td className="py-2.5 pe-2 font-mono font-medium">
-                              {item.emailId}
+                            <td className="py-2.5 pe-2 font-sans font-medium whitespace-nowrap">
+                              {formatBecSampleId(item.emailId)}
                             </td>
                             <td className="px-2 py-2.5">
                               <div className="font-mono text-xs font-medium text-fg-primary">
@@ -347,8 +377,13 @@ export function EmailGovernanceAndSpamBand({
                             </td>
                             <td className="px-2 py-2.5">
                               <Badge variant="neutral" shape="tag" size="sm">
-                                {item.assignedCategory} ·{" "}
-                                {item.assignedPriority}
+                                {formatCategoryDepartmentLabel(
+                                  item.assignedCategory,
+                                )}{" "}
+                                ·{" "}
+                                {formatCategoryDepartmentLabel(
+                                  item.assignedPriority,
+                                )}
                               </Badge>
                             </td>
                             <td className="py-2.5 ps-2 text-end font-mono font-semibold tabular-nums">
@@ -395,16 +430,16 @@ export function EmailGovernanceAndSpamBand({
           <CardHeader className="gap-3 pb-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <CardTitle as="h3">Stage 1 Spam Signals</CardTitle>
+                <CardTitle as="h3">Spam Indicators &amp; Keywords</CardTitle>
                 <CardDescription className="mt-1">
                   {stage1Tab === "signals"
-                    ? "Lexical regex prevalence lift across the offline spam evaluation corpus."
-                    : "Top discriminative spam keywords and zero-ham exclusive indicators."}
+                    ? "Text-pattern prevalence in spam vs. non-spam mail (offline evaluation dataset)."
+                    : "Top spam-associated keywords and spam-only terms (0% in non-spam mail)."}
                 </CardDescription>
               </div>
               {isFiltered ? (
                 <Badge variant="neutral" shape="pill" size="sm">
-                  {stage1.nonFilteredScopeLabel}
+                  {formatEmailScopeBadgeLabel(stage1.nonFilteredScopeLabel)}
                 </Badge>
               ) : null}
             </div>
@@ -412,7 +447,7 @@ export function EmailGovernanceAndSpamBand({
             <div className="border-t border-border-token-subtle/70 pt-3">
               <div
                 role="tablist"
-                aria-label="Stage 1 Spam Signals view"
+                aria-label="Spam Indicators and Keywords view"
                 className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border-token-subtle bg-surface-subtle/80 p-1"
               >
                 <button
@@ -429,7 +464,7 @@ export function EmailGovernanceAndSpamBand({
                       : "text-fg-secondary hover:text-fg-primary",
                   )}
                 >
-                  Signal Lift
+                  Spam Patterns
                 </button>
                 <button
                   id={keywordsTabId}
@@ -497,7 +532,7 @@ export function EmailGovernanceAndSpamBand({
                             {formatInt(row.spamCount)})
                           </span>
                           <span>
-                            Ham {formatPct(row.hamPct, 2)} (
+                            Non-Spam {formatPct(row.hamPct, 2)} (
                             {formatInt(row.hamCount)})
                           </span>
                         </div>
@@ -507,12 +542,12 @@ export function EmailGovernanceAndSpamBand({
 
                   <DisclosureBanner
                     variant="info"
-                    title="Log10 Visual Scale"
+                    title="Relative Scale"
                     description={`${
                       leadingSignal
                         ? `${leadingSignal.label} (${formatLiftRatio(leadingSignal.liftRatio)})`
-                        : "Leading spam signal"
-                    } uses log10 bar width scaling so peer signals stay readable; split class drift max ±${formatPct(stage1.splitIntegrity.maxClassBalanceDeviationPct)}.`}
+                        : "Leading spam indicator"
+                    } uses a compressed bar scale so peer indicators remain readable.`}
                   />
                 </>
               ) : (
@@ -520,7 +555,8 @@ export function EmailGovernanceAndSpamBand({
                   <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-start font-sans text-xs">
                       <caption className="sr-only">
-                        Top lift-ranked spam keywords in Stage 1 offline corpus
+                        Top lift-ranked spam keywords in offline spam evaluation
+                        dataset
                       </caption>
                       <thead>
                         <tr className="border-b border-border-token-subtle text-fg-secondary">
@@ -531,13 +567,13 @@ export function EmailGovernanceAndSpamBand({
                             scope="col"
                             className="px-2 py-2 text-end font-semibold"
                           >
-                            Spam DF
+                            In Spam
                           </th>
                           <th
                             scope="col"
                             className="px-2 py-2 text-end font-semibold"
                           >
-                            Ham DF
+                            In Non-Spam
                           </th>
                           <th
                             scope="col"
@@ -588,7 +624,7 @@ export function EmailGovernanceAndSpamBand({
                   {stage1.keywords.zeroHamExclusiveIndicators.length > 0 ? (
                     <div className="flex flex-col gap-1.5 rounded-lg border border-border-token-subtle/80 bg-surface-subtle/50 p-3">
                       <span className="font-sans text-xs font-semibold text-fg-primary">
-                        Zero-Ham Exclusive Indicators
+                        Spam-Only Keywords (0% in Non-Spam)
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {stage1.keywords.zeroHamExclusiveIndicators.map(

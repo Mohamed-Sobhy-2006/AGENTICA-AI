@@ -10,16 +10,17 @@ import {
   MailWarning,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { useId, useState } from "react";
 import {
+  Area,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
   Line,
-  LineChart,
+  ReferenceLine,
   Tooltip as RechartsTooltip,
   XAxis,
   YAxis,
@@ -80,18 +81,52 @@ type GovernanceTab = "approvals" | "policies" | "ocr";
 const VENDOR_PREVIEW_ROWS = 5;
 const ANOMALY_PREVIEW_ROWS = 3;
 
+const SHORT_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function formatIsoDateShort(raw: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!match) return raw;
+  const utcDate = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  return Number.isNaN(utcDate.getTime()) ? raw : SHORT_DATE_FORMATTER.format(utcDate);
+}
+
+function formatMonthKeyLong(monthKey: string): string | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey.trim());
+  if (!match) return null;
+  const utcDate = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
+  return Number.isNaN(utcDate.getTime())
+    ? null
+    : MONTH_YEAR_FORMATTER.format(utcDate);
+}
+
 const yoyTooltipRenderer = createRechartsTooltipRenderer({
   labelMap: {
     priorYearSpend: "2025 Actual",
     currentYearCompleteSpend: "2026 Actual",
-    currentYearPartialSpend: "2026 Actual",
-    currentYearRunRateEstimate: "Nov Pacing Estimate",
+    currentYearPartialSpend: "Nov* Partial",
+    currentYearRunRateEstimate: "Nov* 30d Run-Rate",
   },
   formatValue: (value) => formatUsd(value),
   footnote: (_label, raw) => {
     const coverage = raw?.calendarBoundaryCoverageCurrentYear;
     if (coverage === "partial_end") {
-      return "2026 actual covers partial November; pacing estimate is arithmetic (not a forecast).";
+      const partial = raw?.currentYearSpend;
+      return typeof partial === "number"
+        ? `Actual so far: ${formatUsd(partial)} (partial month). Run-rate is not a forecast.`
+        : "Partial month. Run-rate is not a forecast.";
     }
     if (coverage === "none") {
       return "No 2026 invoices observed after the November cutoff date.";
@@ -197,30 +232,26 @@ export function FinanceDashboardView({
         className="flex flex-col gap-5"
         aria-label="Loading Finance Department Overview"
       >
-        <Card aria-busy="true" className="rounded-xl p-5">
-          <div className="flex flex-col gap-3">
-            <Skeleton className="h-6 w-64" />
-            <Skeleton className="h-4 w-96 max-w-full" />
-            <Skeleton className="h-9 w-full rounded-lg" />
-          </div>
+        <Card aria-busy="true" className="rounded-xl px-4 py-3 sm:px-5">
+          <Skeleton className="h-8 w-full rounded-lg" />
         </Card>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiStatCard state="loading" label="Invoice Spend" />
-          <KpiStatCard state="loading" label="Monthly Average" />
-          <KpiStatCard state="loading" label="Vendor Spread" />
-          <KpiStatCard state="loading" label="Amounts in Emails" />
+          <KpiStatCard state="loading" label="Avg. Monthly Spend" />
+          <KpiStatCard state="loading" label="Vendor Concentration" />
+          <KpiStatCard state="loading" label="Email Amounts" />
         </div>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <ChartCard
-            title="Spending Over Time"
+            title="Monthly Spend Trend"
             state="loading"
-            height={295}
+            height={320}
             className="lg:col-span-7"
           />
           <ChartCard
-            title="Where Spend Goes"
+            title="Spend Distribution"
             state="loading"
-            height={295}
+            height={320}
             className="lg:col-span-5"
           />
         </div>
@@ -256,11 +287,14 @@ export function FinanceDashboardView({
     gov.status === "error"
   ) {
     return (
-      <DepartmentErrorState
-        title="Finance Department Overview Unavailable"
-        message="Finance selectors encountered an unexpected error."
-        onRetry={onRetry}
-      />
+      <div className="flex flex-col gap-4">
+        <h2 className="sr-only">Finance Department Overview</h2>
+        <DepartmentErrorState
+          title="Finance Department Overview Unavailable"
+          message="Finance selectors encountered an unexpected error."
+          onRetry={onRetry}
+        />
+      </div>
     );
   }
 
@@ -311,11 +345,14 @@ export function FinanceDashboardView({
     const baseSubline = `${formatInt(conc.activeVendorCount)} vendors · ${conc.topShareLabel}`;
     const primaryMeta =
       conc.scope === "within_sector"
-        ? `${baseSubline} · Within sector · Min HHI: ${conc.minPossibleHhi.toLocaleString("en-US")}`
+        ? `${baseSubline} · Within sector · Even-split HHI: ${conc.minPossibleHhi.toLocaleString("en-US")}`
         : baseSubline;
 
+    const displayConcentrationLabel =
+      conc.plainLabel === "Well Spread" ? "Diversified" : conc.plainLabel;
+
     return {
-      primaryValue: conc.plainLabel,
+      primaryValue: displayConcentrationLabel,
       primaryMeta,
       badge: {
         text: `HHI ${conc.hhiVendor}`,
@@ -332,6 +369,25 @@ export function FinanceDashboardView({
     };
   })();
 
+  const completeMonthSeries =
+    financeResult.data.timeIntelligence.monthlySeries.filter(
+      (m) => m.calendarBoundaryCoverage === "full",
+    );
+  const completeMonthWindowLongLabel = (() => {
+    const firstKey = completeMonthSeries[0]?.monthKey;
+    const lastKey = completeMonthSeries[completeMonthSeries.length - 1]?.monthKey;
+    const firstLong = firstKey ? formatMonthKeyLong(firstKey) : null;
+    const lastLong = lastKey ? formatMonthKeyLong(lastKey) : null;
+    if (firstLong && lastLong) {
+      return `${firstLong} – ${lastLong}`;
+    }
+    return time.completeMonthWindowLabel;
+  })();
+
+  const formattedCutoffDate = formatIsoDateShort(
+    time.runRateEstimate.cutoffDate,
+  );
+
   // Band 2 Left — Chart data & companion tables
   // Split 2026 complete months from partial November so the solid 2026 line ends
   // cleanly at Oct without drawing a misleading cliff-drop segment into partial Nov*.
@@ -347,6 +403,42 @@ export function FinanceDashboardView({
     };
   });
 
+  const yoyAreaGradientId = `finance-yoy-area-${uid.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+
+  const partialYoyPoint =
+    yoyChartData.find(
+      (row) => row.calendarBoundaryCoverageCurrentYear === "partial_end",
+    ) ?? null;
+  const novRunRateValue = partialYoyPoint?.currentYearRunRateEstimate ?? null;
+
+
+  const yoyYScale = (() => {
+    const values = yoyChartData.flatMap((row) =>
+      [
+        row.priorYearSpend,
+        row.currentYearCompleteSpend,
+        row.currentYearPartialSpend,
+        row.currentYearRunRateEstimate,
+      ].filter((v): v is number => typeof v === "number" && Number.isFinite(v)),
+    );
+    if (values.length === 0) {
+      return {
+        domain: [10000, 30000] as [number, number],
+        ticks: [10000, 15000, 20000, 25000, 30000],
+      };
+    }
+    const floor = Math.max(
+      0,
+      Math.floor((Math.min(...values) - 1500) / 5000) * 5000,
+    );
+    const ceil = Math.ceil((Math.max(...values) + 1500) / 5000) * 5000;
+    const ticks: number[] = [];
+    for (let t = floor; t <= ceil; t += 5000) {
+      ticks.push(t);
+    }
+    return { domain: [floor, ceil] as [number, number], ticks };
+  })();
+
   const quarterlyChartData = time.quarterlySeries.map((q) => ({
     ...q,
     quarterLabel:
@@ -357,14 +449,14 @@ export function FinanceDashboardView({
     timeTab === "yoy"
       ? {
           caption:
-            "Monthly executed invoice spend comparing 2025 against 2026 and November pacing estimate",
+            "Monthly executed invoice spend comparing 2025 against 2026 and November 30-day run-rate",
           columns: [
             { key: "month", header: "Month" },
             { key: "prior", header: "2025 Actual", align: "end" as const },
             { key: "current", header: "2026 Actual", align: "end" as const },
             {
               key: "pacing",
-              header: "Nov Pacing Est.",
+              header: "Nov* 30d Run-Rate",
               align: "end" as const,
             },
           ],
@@ -426,143 +518,120 @@ export function FinanceDashboardView({
         ? anomalies.topWithinProductCases.length
         : anomalies.unusualSpendingDays.length;
 
+  const formattedSectorDisclaimer = slice.sectorMappingDisclaimer.replace(
+    "(not an original invoices.csv column or ERP vendor master classification)",
+    "(not part of the source invoice ledger or ERP vendor master)",
+  );
+
   return (
     <div className="flex flex-col gap-5">
-      {/* Header + Interactive Cube Filter Bar */}
-      <Card className="rounded-xl border-border-token-subtle bg-surface-card/95 p-4 shadow-ag-sm sm:p-5">
-        <div className="flex flex-col gap-3.5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="font-display text-lg font-semibold tracking-tight text-fg-primary md:text-xl">
-                Finance Department Overview
-              </h2>
-              <p className="mt-0.5 font-sans text-xs text-fg-secondary sm:text-[13px]">
-                Executed invoice ledger, supplier distribution, pricing review
-                candidates, and approval governance.
-              </p>
-            </div>
+      <h2 className="sr-only">Finance Department Overview</h2>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onOpenAiDrawer("finance")}
-              className="border-border-token-default bg-surface-card text-fg-primary shadow-ag-xs hover:border-border-token-gold"
-              leftIcon={
-                <Sparkles
-                  strokeWidth={ICON_STROKE_WIDTH.default}
-                  className="h-3.5 w-3.5 text-gold-700"
-                />
-              }
-            >
-              Ask Finance AI
-            </Button>
-          </div>
-
-          {/* Cube Filter Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-token-subtle/70 pt-3">
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Year Toggle Pills */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-sans text-xs font-medium text-fg-secondary">
-                  Year:
-                </span>
-                <div
-                  role="group"
-                  aria-label="Filter Finance cube by year"
-                  className="inline-flex items-center gap-1 rounded-lg border border-border-token-subtle bg-surface-subtle/80 p-1"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={filter.year === "all"}
-                    onClick={() =>
-                      setFilter((prev) => ({ ...prev, year: "all" }))
-                    }
-                    className={cn(
-                      "inline-flex min-h-7 items-center rounded-md px-2.5 py-0.5 font-sans text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-token-focus-light max-lg:min-h-11",
-                      filter.year === "all"
-                        ? "bg-navy-900 text-fg-inverse shadow-ag-xs"
-                        : "text-fg-secondary hover:text-fg-primary",
-                    )}
-                  >
-                    All
-                  </button>
-                  {filterOptions.years.map((yr) => {
-                    const active = filter.year === yr;
-                    return (
-                      <button
-                        key={yr}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() =>
-                          setFilter((prev) => ({ ...prev, year: yr }))
-                        }
-                        className={cn(
-                          "inline-flex min-h-7 items-center rounded-md px-2.5 py-0.5 font-sans text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-token-focus-light max-lg:min-h-11",
-                          active
-                            ? "bg-navy-900 text-fg-inverse shadow-ag-xs"
-                            : "text-fg-secondary hover:text-fg-primary",
-                        )}
-                      >
-                        {yr}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Sector Select */}
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor={sectorSelectId}
-                  className="font-sans text-xs font-medium text-fg-secondary"
-                >
-                  Sector:
-                </label>
-                <select
-                  id={sectorSelectId}
-                  value={filter.sector}
-                  onChange={(e) => {
-                    setFilter((prev) => ({
-                      ...prev,
-                      sector: e.target.value,
-                    }));
-                    setShowAllVendors(false);
-                  }}
-                  className="min-h-8 rounded-md border border-border-token-input bg-surface-input px-2.5 py-1 font-sans text-xs font-medium text-fg-primary shadow-ag-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-token-focus-light max-lg:min-h-11"
-                >
-                  <option value="all">All Sectors</option>
-                  {filterOptions.sectors.map((sector) => (
-                    <option key={sector} value={sector}>
-                      {sector}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {slice.isFiltered ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="gold" shape="pill" size="sm">
-                  {slice.scope.label}
-                </Badge>
-
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleResetFilters}
-                  className="h-7 px-2.5 text-xs text-fg-link hover:text-fg-primary"
-                  leftIcon={
-                    <RotateCcw
-                      strokeWidth={ICON_STROKE_WIDTH.default}
-                      className="h-3 w-3"
-                    />
+      {/* Compact Interactive Cube Filter Bar */}
+      <Card className="rounded-xl border-border-token-subtle bg-surface-card/95 px-4 py-3 shadow-ag-sm sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Year Toggle Pills */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-sans text-xs font-medium text-fg-secondary">
+                Year:
+              </span>
+              <div
+                role="group"
+                aria-label="Filter Finance cube by year"
+                className="inline-flex items-center gap-1 rounded-lg border border-border-token-subtle bg-surface-subtle/80 p-1"
+              >
+                <button
+                  type="button"
+                  aria-pressed={filter.year === "all"}
+                  onClick={() =>
+                    setFilter((prev) => ({ ...prev, year: "all" }))
                   }
+                  className={cn(
+                    "inline-flex min-h-7 items-center rounded-md px-2.5 py-0.5 font-sans text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-token-focus-light max-lg:min-h-11",
+                    filter.year === "all"
+                      ? "bg-navy-900 text-fg-inverse shadow-ag-xs"
+                      : "text-fg-secondary hover:text-fg-primary",
+                  )}
                 >
-                  Reset Filters
-                </Button>
+                  All
+                </button>
+                {filterOptions.years.map((yr) => {
+                  const active = filter.year === yr;
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setFilter((prev) => ({ ...prev, year: yr }))
+                      }
+                      className={cn(
+                        "inline-flex min-h-7 items-center rounded-md px-2.5 py-0.5 font-sans text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-token-focus-light max-lg:min-h-11",
+                        active
+                          ? "bg-navy-900 text-fg-inverse shadow-ag-xs"
+                          : "text-fg-secondary hover:text-fg-primary",
+                      )}
+                    >
+                      {yr}
+                    </button>
+                  );
+                })}
               </div>
-            ) : null}
+            </div>
+
+            {/* Sector Select */}
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor={sectorSelectId}
+                className="font-sans text-xs font-medium text-fg-secondary"
+              >
+                Sector:
+              </label>
+              <select
+                id={sectorSelectId}
+                value={filter.sector}
+                onChange={(e) => {
+                  setFilter((prev) => ({
+                    ...prev,
+                    sector: e.target.value,
+                  }));
+                  setShowAllVendors(false);
+                }}
+                className="min-h-8 rounded-md border border-border-token-input bg-surface-input px-2.5 py-1 font-sans text-xs font-medium text-fg-primary shadow-ag-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-token-focus-light max-lg:min-h-11"
+              >
+                <option value="all">All Sectors</option>
+                {filterOptions.sectors.map((sector) => (
+                  <option key={sector} value={sector}>
+                    {sector}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
+
+          {slice.isFiltered ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="gold" shape="pill" size="sm">
+                {slice.scope.label}
+              </Badge>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                className="h-7 px-2.5 text-xs text-fg-link hover:text-fg-primary"
+                leftIcon={
+                  <RotateCcw
+                    strokeWidth={ICON_STROKE_WIDTH.default}
+                    className="h-3 w-3"
+                  />
+                }
+              >
+                Reset Filters
+              </Button>
+            </div>
+          ) : null}
         </div>
       </Card>
 
@@ -597,13 +666,13 @@ export function FinanceDashboardView({
             slice.weightedUnitPriceUsd !== null
               ? `; weighted unit price ${formatUsd(slice.weightedUnitPriceUsd)}`
               : ""
-          }). Strictly excludes email-reported amounts and isolated OCR batch2 images.`}
+          }). Strictly excludes email-reported amounts and isolated scanned-document benchmarks.`}
         />
 
-        {/* KPI 2: Monthly Average (Non-Sliced) */}
+        {/* KPI 2: Avg. Monthly Spend (Non-Sliced) */}
         <KpiStatCard
           state="ready"
-          label="Monthly Average"
+          label="Avg. Monthly Spend"
           accentTone="navy"
           icon={
             <CalendarRange
@@ -616,37 +685,32 @@ export function FinanceDashboardView({
               ? formatCompactUsd(time.avgCompleteMonthSpendUsd)
               : "Unavailable"
           }
-          primaryMeta={`12-month total: ${
-            time.matSpendUsd !== null
-              ? formatCompactUsd(time.matSpendUsd)
-              : "Unavailable"
-          }${slice.isFiltered ? " · Full Ledger" : ""}`}
+          primaryMeta={
+            slice.isFiltered
+              ? `${formatInt(time.completeMonthCount)} complete months · Full Ledger`
+              : `${formatInt(time.completeMonthCount)} complete months · Trailing 12m: ${
+                  time.matSpendUsd !== null
+                    ? formatCompactUsd(time.matSpendUsd)
+                    : "Unavailable"
+                }`
+          }
           badge={{
-            text:
-              time.runRateEstimate.estimatedFullMonthSpend !== null
-                ? `Nov pacing: ~${formatCompactUsd(time.runRateEstimate.estimatedFullMonthSpend)}`
-                : slice.isFiltered
-                  ? "Full Ledger"
-                  : "Pacing Unavailable",
-            variant: "gold",
+            text: completeMonthWindowLongLabel,
+            variant: "neutral",
           }}
           sourceNote={`Exact complete-month average: ${
             time.avgCompleteMonthSpendUsd !== null
               ? formatUsd(time.avgCompleteMonthSpendUsd)
               : "Unavailable"
-          } across ${formatInt(time.completeMonthCount)} complete calendar months (${time.completeMonthWindowLabel}). Trailing 12-month total: ${
+          } across ${formatInt(time.completeMonthCount)} complete calendar months (${completeMonthWindowLongLabel}). Trailing 12-month total: ${
             time.matSpendUsd !== null ? formatUsd(time.matSpendUsd) : "Unavailable"
-          } (${formatInt(time.matInvoices)} invoices).${
-            time.runRateEstimate.estimatedFullMonthSpend !== null
-              ? ` Arithmetic Nov pacing: ~${formatUsd(time.runRateEstimate.estimatedFullMonthSpend)} (${formatInt(time.runRateEstimate.daysElapsed)}/${formatInt(time.runRateEstimate.fullMonthCalendarDays)} days observed — not a statistical forecast).`
-              : ""
-          }`}
+          } (${formatInt(time.matInvoices)} invoices).`}
         />
 
-        {/* KPI 3: Vendor Spread (Cube-Sliced) */}
+        {/* KPI 3: Vendor Concentration (Cube-Sliced) */}
         <KpiStatCard
           state="ready"
-          label="Vendor Spread"
+          label="Vendor Concentration"
           accentTone="info"
           icon={
             <Building2
@@ -660,10 +724,10 @@ export function FinanceDashboardView({
           sourceNote={vendorSpreadCardProps.sourceNote}
         />
 
-        {/* KPI 4: Amounts in Emails (Non-Sliced — Not Executed Spend) */}
+        {/* KPI 4: Email Amounts (Non-Sliced — Not Executed Spend) */}
         <KpiStatCard
           state="ready"
-          label="Amounts in Emails"
+          label="Email Amounts"
           accentTone="gold"
           icon={
             <MailWarning
@@ -686,12 +750,12 @@ export function FinanceDashboardView({
 
       {/* Band 2 — 2-Column Visual Grid (7/5 Split) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left (7 cols): Spending Over Time */}
+        {/* Left (7 cols): Monthly Spend Trend */}
         <ChartCard
-          title="Spending Over Time"
+          title="Monthly Spend Trend"
           description={
             timeTab === "yoy"
-              ? `Monthly ledger comparison (${time.yoyMonthly[0]?.priorYear ?? 2025} vs ${time.yoyMonthly[0]?.currentYear ?? 2026}) with partial November & pacing estimate.`
+              ? `Monthly invoice spend, ${time.yoyMonthly[0]?.priorYear ?? 2025} vs ${time.yoyMonthly[0]?.currentYear ?? 2026}.`
               : "Quarterly invoice spend across complete and partial calendar quarters."
           }
           className="lg:col-span-7"
@@ -704,7 +768,7 @@ export function FinanceDashboardView({
               ) : null}
               <CompactSegmentedTabs
                 idPrefix={timeTabsPrefix}
-                ariaLabel="Spending Over Time view"
+                ariaLabel="Monthly Spend Trend view"
                 activeKey={timeTab}
                 onSelect={setTimeTab}
                 items={[
@@ -716,25 +780,38 @@ export function FinanceDashboardView({
           }
           legend={
             timeTab === "yoy" ? (
-              <div className="flex flex-wrap items-center gap-3 font-sans text-xs text-fg-secondary">
+              <div className="flex flex-wrap items-center gap-3.5 font-sans text-xs text-fg-secondary">
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="inline-block w-3.5 border-t-2 border-dashed border-slate-600"
-                  />
+                    className="relative inline-flex w-5 items-center justify-center"
+                  >
+                    <span
+                      className="w-full border-t-2 border-dashed opacity-75"
+                      style={{ borderColor: CHART_TOKENS.other }}
+                    />
+                    <span
+                      className="absolute h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: CHART_TOKENS.other }}
+                    />
+                  </span>
                   <span>2025 Actual</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="inline-block w-3.5 border-t-2 border-navy-900"
-                  />
+                    className="relative inline-flex w-5 items-center justify-center"
+                  >
+                    <span className="w-full border-t-2 border-navy-900" />
+                    <span className="absolute h-1.5 w-1.5 rounded-full bg-navy-900" />
+                  </span>
                   <span>2026 Actual</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="inline-block h-2.5 w-2.5 rounded-full bg-navy-900"
+                    className="inline-block h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: CHART_TOKENS.series2 }}
                   />
                   <span>Nov* Partial</span>
                 </span>
@@ -743,21 +820,20 @@ export function FinanceDashboardView({
                     aria-hidden="true"
                     className="inline-block h-2.5 w-2.5 rounded-full border-2 border-gold-700 bg-surface-card"
                   />
-                  <span>Nov Pacing</span>
+                  <span>Nov* 30d Run-Rate</span>
                 </span>
               </div>
             ) : (
               <span className="font-sans text-xs text-fg-secondary">
-                2026-Q4* reflects partial quarter through{" "}
-                {time.runRateEstimate.cutoffDate}
+                2026-Q4* reflects partial quarter through {formattedCutoffDate}
               </span>
             )
           }
           state="ready"
-          height={295}
+          height={320}
           summaryText={
             timeTab === "yoy"
-              ? `Full-ledger year-over-year monthly spend comparing 2025 and 2026 across 12 calendar months, with partial November 2026 actual spend of ${formatUsd(time.runRateEstimate.actualSpend)} and arithmetic pacing estimate of ${
+              ? `Full-ledger year-over-year monthly spend comparing 2025 and 2026 across 12 calendar months, with partial November 2026 actual spend of ${formatUsd(time.runRateEstimate.actualSpend)} and 30-day run-rate of ${
                   time.runRateEstimate.estimatedFullMonthSpend !== null
                     ? formatUsd(time.runRateEstimate.estimatedFullMonthSpend)
                     : "unavailable"
@@ -769,18 +845,14 @@ export function FinanceDashboardView({
             timeTab === "yoy" ? (
               <DisclosureBanner
                 variant="info"
-                title="Partial Nov & Pacing"
-                description={`Nov* covers ${formatInt(time.runRateEstimate.daysElapsed)}/${formatInt(time.runRateEstimate.fullMonthCalendarDays)} days (${formatUsd(time.runRateEstimate.actualSpend)} through ${time.runRateEstimate.cutoffDate});${
-                  time.runRateEstimate.estimatedFullMonthSpend !== null
-                    ? ` ~${formatUsd(time.runRateEstimate.estimatedFullMonthSpend)} is arithmetic 30-day pacing, not a forecast.`
-                    : " pacing unavailable."
-                }`}
+                title="Partial Nov & 30d Run-Rate"
+                description={`Nov* actual: ${formatUsd(time.runRateEstimate.actualSpend)} (${formatInt(time.runRateEstimate.daysElapsed)}/${formatInt(time.runRateEstimate.fullMonthCalendarDays)} days, through ${formattedCutoffDate}). Run-rate is not a forecast.`}
               />
             ) : (
               <DisclosureBanner
                 variant="info"
                 title="Partial Quarter"
-                description={`2026-Q4* covers Oct plus ${formatInt(time.runRateEstimate.daysElapsed)} days of Nov through ${time.runRateEstimate.cutoffDate}.`}
+                description={`2026-Q4* covers Oct plus ${formatInt(time.runRateEstimate.daysElapsed)} days of Nov through ${formattedCutoffDate}.`}
               />
             )
           }
@@ -791,13 +863,38 @@ export function FinanceDashboardView({
             aria-labelledby={`${timeTabsPrefix}-tab-${timeTab}`}
           >
             {timeTab === "yoy" ? (
-              <ResponsiveChartSlot height={295}>
-                <LineChart
+              <ResponsiveChartSlot height={310}>
+                <ComposedChart
                   data={yoyChartData}
-                  margin={{ top: 14, right: 16, left: 0, bottom: 4 }}
-                  title="Spending Over Time — 2025 vs 2026"
-                  aria-label="Spending Over Time 2025 vs 2026 monthly line chart"
+                  margin={{ top: 28, right: 20, left: 0, bottom: 4 }}
+                  title="Monthly Spend Trend — 2025 vs 2026"
+                  aria-label="Monthly Spend Trend 2025 vs 2026 monthly trend chart"
                 >
+                  <defs>
+                    <linearGradient
+                      id={yoyAreaGradientId}
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor={CHART_TOKENS.series2}
+                        stopOpacity={0.18}
+                      />
+                      <stop
+                        offset="75%"
+                        stopColor={CHART_TOKENS.series2}
+                        stopOpacity={0.05}
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor={CHART_TOKENS.series2}
+                        stopOpacity={0}
+                      />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid
                     vertical={false}
                     stroke={CHART_TOKENS.gridline}
@@ -805,67 +902,90 @@ export function FinanceDashboardView({
                   />
                   <XAxis
                     dataKey="monthLabel"
-                    axisLine={false}
-                    tickLine={false}
+                    axisLine={{ stroke: CHART_TOKENS.other, strokeOpacity: 0.45 }}
+                    tickLine={{ stroke: CHART_TOKENS.other, strokeOpacity: 0.45 }}
+                    tickSize={5}
+                    height={26}
+                    tickMargin={6}
                     tick={CHART_AXIS_TICK_STYLE}
                   />
                   <YAxis
-                    domain={[0, "auto"]}
+                    domain={yoyYScale.domain}
+                    ticks={yoyYScale.ticks}
                     tickFormatter={(v: number) => formatCompactUsd(v)}
-                    axisLine={false}
-                    tickLine={false}
+                    axisLine={{ stroke: CHART_TOKENS.other, strokeOpacity: 0.45 }}
+                    tickLine={{ stroke: CHART_TOKENS.other, strokeOpacity: 0.45 }}
+                    tickSize={5}
                     width={52}
                     tick={CHART_AXIS_TICK_STYLE}
                   />
                   <RechartsTooltip
                     cursor={{
                       stroke: CHART_TOKENS.series2,
+                      strokeOpacity: 0.4,
                       strokeDasharray: "3 3",
                     }}
                     content={yoyTooltipRenderer}
                     isAnimationActive={false}
                   />
+                  {partialYoyPoint && novRunRateValue !== null ? (
+                    <ReferenceLine
+                      segment={[
+                        {
+                          x: partialYoyPoint.monthLabel,
+                          y: yoyYScale.domain[0],
+                        },
+                        {
+                          x: partialYoyPoint.monthLabel,
+                          y: novRunRateValue,
+                        },
+                      ]}
+                      stroke={CHART_TOKENS.series3}
+                      strokeOpacity={0.65}
+                      strokeWidth={1.25}
+                      strokeDasharray="3 3"
+                    />
+                  ) : null}
                   <Line
-                    type="monotone"
+                    type="linear"
                     dataKey="priorYearSpend"
                     name="2025 Actual"
-                    stroke={CHART_TOKENS.series2}
-                    strokeWidth={2}
+                    stroke={CHART_TOKENS.other}
+                    strokeOpacity={0.65}
+                    strokeWidth={1.5}
                     strokeDasharray="4 3"
-                    dot={{ r: 2.5, fill: CHART_TOKENS.series2 }}
-                    isAnimationActive={false}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="currentYearCompleteSpend"
-                    name="2026 Actual"
-                    stroke={CHART_TOKENS.series1}
-                    strokeWidth={2.25}
-                    connectNulls={false}
-                    dot={{ r: 3, fill: CHART_TOKENS.series1 }}
+                    dot={{
+                      r: 3,
+                      fill: CHART_TOKENS.other,
+                      fillOpacity: 0.7,
+                      stroke: CHART_TOKENS.surfaceCard,
+                      strokeWidth: 1,
+                    }}
                     activeDot={{
                       r: 4.5,
-                      fill: CHART_TOKENS.series1,
+                      fill: CHART_TOKENS.other,
                       stroke: CHART_TOKENS.surfaceCard,
                       strokeWidth: 2,
                     }}
                     isAnimationActive={false}
                   />
-                  <Line
-                    type="monotone"
-                    dataKey="currentYearPartialSpend"
+                  <Area
+                    type="linear"
+                    dataKey="currentYearCompleteSpend"
                     name="2026 Actual"
+                    baseValue={yoyYScale.domain[0]}
                     stroke={CHART_TOKENS.series1}
-                    strokeWidth={0}
+                    strokeWidth={2}
+                    fill={`url(#${yoyAreaGradientId})`}
                     connectNulls={false}
                     dot={{
-                      r: 4,
+                      r: 3.5,
                       fill: CHART_TOKENS.series1,
                       stroke: CHART_TOKENS.surfaceCard,
                       strokeWidth: 1.5,
                     }}
                     activeDot={{
-                      r: 5,
+                      r: 5.5,
                       fill: CHART_TOKENS.series1,
                       stroke: CHART_TOKENS.surfaceCard,
                       strokeWidth: 2,
@@ -873,30 +993,57 @@ export function FinanceDashboardView({
                     isAnimationActive={false}
                   />
                   <Line
-                    type="monotone"
+                    type="linear"
+                    dataKey="currentYearPartialSpend"
+                    name="Nov* Partial"
+                    stroke={CHART_TOKENS.series2}
+                    strokeWidth={0}
+                    connectNulls={false}
+                    dot={{
+                      r: 4.5,
+                      fill: CHART_TOKENS.series2,
+                      stroke: CHART_TOKENS.surfaceCard,
+                      strokeWidth: 2,
+                    }}
+                    activeDot={{
+                      r: 6,
+                      fill: CHART_TOKENS.series2,
+                      stroke: CHART_TOKENS.surfaceCard,
+                      strokeWidth: 2,
+                    }}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="linear"
                     dataKey="currentYearRunRateEstimate"
-                    name="Nov Pacing Estimate"
+                    name="Nov* 30d Run-Rate"
                     stroke={CHART_TOKENS.series3}
-                    strokeWidth={2}
-                    strokeDasharray="3 3"
+                    strokeWidth={0}
                     connectNulls={false}
                     dot={{
                       r: 5,
                       fill: CHART_TOKENS.surfaceCard,
                       stroke: CHART_TOKENS.series3,
-                      strokeWidth: 2,
+                      strokeWidth: 2.5,
+                    }}
+                    activeDot={{
+                      r: 6,
+                      fill: CHART_TOKENS.surfaceCard,
+                      stroke: CHART_TOKENS.series3,
+                      strokeWidth: 2.5,
                     }}
                     isAnimationActive={false}
                   />
-                </LineChart>
+                   
+                </ComposedChart>
               </ResponsiveChartSlot>
             ) : (
-              <ResponsiveChartSlot height={295}>
+              <ResponsiveChartSlot height={310}>
                 <BarChart
                   data={quarterlyChartData}
-                  margin={{ top: 14, right: 16, left: 0, bottom: 4 }}
-                  title="Spending Over Time — By Quarter"
-                  aria-label="Spending Over Time quarterly bar chart"
+                  margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
+                  title="Monthly Spend Trend — By Quarter"
+                  aria-label="Monthly Spend Trend quarterly bar chart"
                 >
                   <CartesianGrid
                     vertical={false}
@@ -946,17 +1093,17 @@ export function FinanceDashboardView({
           </div>
         </ChartCard>
 
-        {/* Right (5 cols): Where Spend Goes (Reacts to Cube Filters) */}
+        {/* Right (5 cols): Spend Distribution (Reacts to Cube Filters) */}
         <Card className="flex flex-col justify-between rounded-xl border-border-token-subtle bg-surface-card shadow-ag-sm lg:col-span-5">
           <div>
             <CardHeader className="gap-3 pb-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <CardTitle as="h3">Where Spend Goes</CardTitle>
+                  <CardTitle as="h3">Spend Distribution</CardTitle>
                   <CardDescription className="mt-1">
                     {breakdownTab === "sectors"
-                      ? "Horizontal spend share across mapped supplier sectors."
-                      : `Ranked supplier spend (${formatInt(slice.vendors.length)} active vendors in slice).`}
+                      ? "Spend share across mapped vendor sectors."
+                      : `Ranked vendor spend (${formatInt(slice.vendors.length)} active vendors).`}
                   </CardDescription>
                 </div>
                 {slice.isFiltered ? (
@@ -969,7 +1116,7 @@ export function FinanceDashboardView({
               <div className="border-t border-border-token-subtle/70 pt-3">
                 <CompactSegmentedTabs
                   idPrefix={breakdownTabsPrefix}
-                  ariaLabel="Where Spend Goes view"
+                  ariaLabel="Spend Distribution view"
                   activeKey={breakdownTab}
                   onSelect={setBreakdownTab}
                   items={[
@@ -1146,7 +1293,7 @@ export function FinanceDashboardView({
 
           <div className="border-t border-border-token-subtle/70 px-6 py-3">
             <p className="font-sans text-xs leading-relaxed text-fg-muted">
-              {slice.sectorMappingDisclaimer}
+              {formattedSectorDisclaimer}
             </p>
           </div>
         </Card>
@@ -1154,16 +1301,16 @@ export function FinanceDashboardView({
 
       {/* Band 3 — 2-Column Audit & Governance Grid (Full Ledger Scope) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Left: Price Checks to Review */}
+        {/* Left: Price Variance Review */}
         <Card className="flex flex-col justify-between rounded-xl border-border-token-subtle bg-surface-card shadow-ag-sm">
           <div>
             <CardHeader className="gap-3 pb-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <CardTitle as="h3">Price Checks to Review</CardTitle>
+                  <CardTitle as="h3">Price Variance Review</CardTitle>
                   <CardDescription className="mt-1">
-                    Statistical unit-price and daily spend candidates for review
-                    (not confirmed errors).
+                    Unit-price and daily spend outliers flagged for review (not
+                    confirmed billing errors).
                   </CardDescription>
                 </div>
                 {slice.isFiltered ? (
@@ -1176,7 +1323,7 @@ export function FinanceDashboardView({
               <div className="border-t border-border-token-subtle/70 pt-3">
                 <CompactSegmentedTabs
                   idPrefix={anomalyTabsPrefix}
-                  ariaLabel="Price Checks to Review category"
+                  ariaLabel="Price Variance Review category"
                   activeKey={anomalyTab}
                   onSelect={setAnomalyTab}
                   items={[
@@ -1248,7 +1395,7 @@ export function FinanceDashboardView({
                               {item.vendor}
                             </div>
                             <div className="text-fg-secondary">
-                              Product #{item.productId}
+                              Item #{item.productId}
                             </div>
                           </td>
                           <td className="px-2 py-2.5 text-end font-mono tabular-nums">
@@ -1312,7 +1459,7 @@ export function FinanceDashboardView({
                           </td>
                           <td className="px-2 py-2.5">
                             <div className="font-medium text-fg-primary">
-                              Product #{item.productId}
+                              Item #{item.productId}
                             </div>
                             <div className="text-fg-secondary">
                               {item.vendor}
@@ -1361,7 +1508,7 @@ export function FinanceDashboardView({
                           scope="col"
                           className="py-2 ps-2 text-end font-semibold"
                         >
-                          Signal
+                          Flagged By
                         </th>
                       </tr>
                     </thead>
@@ -1382,7 +1529,7 @@ export function FinanceDashboardView({
                             </div>
                             <div className="text-fg-secondary">
                               {day.topProducts[0]
-                                ? `Top item: Product #${day.topProducts[0].productId}`
+                                ? `Top item: Item #${day.topProducts[0].productId}`
                                 : `Active-day mean ${formatUsd(anomalies.activeDayMeanUsd)}`}
                             </div>
                           </td>
@@ -1418,11 +1565,15 @@ export function FinanceDashboardView({
 
               <DisclosureBanner
                 variant="warning"
-                title="Review Candidates"
+                title={
+                  anomalyTab === "days"
+                    ? "Flagged Spend Days"
+                    : "Review Candidates"
+                }
                 description={
                   anomalyTab === "days"
-                    ? `Active-day mean ${formatUsd(anomalies.activeDayMeanUsd)}, P95 ${formatUsd(anomalies.p95ThresholdUsd)}; P95 and Z-Score > 2.0 flag statistical spikes, not confirmed incidents.`
-                    : "Unit-price IQR spikes occur on small quantities (qty 1–2); treat as review candidates within item/vendor groups, not confirmed pricing errors."
+                    ? `Active-day mean ${formatUsd(anomalies.activeDayMeanUsd)}, P95 ${formatUsd(anomalies.p95ThresholdUsd)}; 95th-percentile (P95) and statistical spike (Z-Score > 2.0) rules flag unusual spend days, not confirmed incidents.`
+                    : "Unit-price outliers occur on small quantities (qty 1–2); treat as review candidates within item/vendor groups, not confirmed billing errors."
                 }
               />
             </CardContent>
@@ -1432,7 +1583,7 @@ export function FinanceDashboardView({
             <span className="font-sans text-xs text-fg-muted">
               {anomalyTab === "days"
                 ? `P95 active-day threshold: ${formatUsd(anomalies.p95ThresholdUsd)}`
-                : `Global unit-price IQR flags: ${formatInt(anomalies.globalUnitPriceFlaggedCount)} (all qty = 1–2)`}
+                : `Cross-vendor unit-price outliers: ${formatInt(anomalies.globalUnitPriceFlaggedCount)} (all qty 1–2)`}
             </span>
             <Button
               variant="ghost"
@@ -1459,8 +1610,8 @@ export function FinanceDashboardView({
                 <div>
                   <CardTitle as="h3">Approval Rules &amp; Policies</CardTitle>
                   <CardDescription className="mt-1">
-                    Policy approval brackets, L1–L2 documents, and isolated OCR
-                    benchmark disclosures.
+                    Approval thresholds, published L1–L2 policies, and isolated
+                    scanned-document disclosures.
                   </CardDescription>
                 </div>
                 {slice.isFiltered ? (
@@ -1482,7 +1633,7 @@ export function FinanceDashboardView({
                       key: "policies",
                       label: `Policies (${formatInt(gov.publicPolicies.length)})`,
                     },
-                    { key: "ocr", label: "Scanned PDFs" },
+                    { key: "ocr", label: "Scanned Documents" },
                   ]}
                 />
               </div>
@@ -1592,7 +1743,8 @@ export function FinanceDashboardView({
                                 <span className="capitalize">
                                   {doc.documentType}
                                 </span>{" "}
-                                · Effective {doc.effectiveDate}
+                                · Effective{" "}
+                                {formatIsoDateShort(doc.effectiveDate)}
                               </div>
                             </div>
                           </div>
@@ -1606,7 +1758,7 @@ export function FinanceDashboardView({
                     <DisclosureBanner
                       variant="warning"
                       title={`${formatInt(gov.excludedAboveCeilingPolicyCount)} Restricted Policies Withheld`}
-                      description="Fail-closed L1–L2 ceiling: L3–L4 policies are excluded from static snapshots and require server-side RBAC."
+                      description="Public L1–L2 scope only: Restricted L3–L4 policies are withheld and require role-based server access."
                     />
                   </>
                 ) : null}
@@ -1650,7 +1802,7 @@ export function FinanceDashboardView({
                     <DisclosureBanner
                       variant="info"
                       title="Benchmark Isolation"
-                      description="Historical scanned batch2 images (2012–2021) are isolated for OCR benchmarking and strictly excluded from financial totals."
+                      description="Historical scanned images (2012–2021) are isolated for document-scanning benchmarks and excluded from financial totals."
                     />
                   </>
                 ) : null}
@@ -1666,8 +1818,8 @@ export function FinanceDashboardView({
                 className="h-3.5 w-3.5 shrink-0 text-gold-700"
               />
               <span>
-                Ledger invoices and email mentions use independent bases and are
-                never summed together.
+                Ledger invoices and email mentions are tracked separately and
+                never combined.
               </span>
             </div>
           ) : null}

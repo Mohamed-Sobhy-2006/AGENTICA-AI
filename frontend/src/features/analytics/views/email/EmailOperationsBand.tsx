@@ -54,7 +54,7 @@ const workloadTooltipRenderer = createRechartsTooltipRenderer({
     ) {
       return `${formatInt(total)} routed emails · ${formatPct(highPct, 1)} high priority`;
     }
-    return "Stage 2 routing dev queue (undated records).";
+    return "Routing sample queue (undated records).";
   },
 });
 
@@ -72,8 +72,7 @@ export function EmailOperationsBand({ slice }: EmailOperationsBandProps) {
   }));
 
   const companionTable = {
-    caption:
-      "Routed Stage 2 email volume by department and priority classification",
+    caption: "Routed sample email volume by department and priority",
     columns: [
       { key: "department", header: "Department" },
       { key: "high", header: "High", align: "end" as const },
@@ -97,7 +96,7 @@ export function EmailOperationsBand({ slice }: EmailOperationsBandProps) {
       {/* Left (7 cols): Department Workload & Priority Horizontal Stacked BarChart */}
       <ChartCard
         title="Department Workload & Priority"
-        description="Routed Stage 2 volume across departments and priority tiers (undated dev set)."
+        description="Routed sample email volume by department and priority (undated sample set)."
         className="lg:col-span-7"
         badge={
           slice.isFiltered ? (
@@ -132,11 +131,11 @@ export function EmailOperationsBand({ slice }: EmailOperationsBandProps) {
           </div>
         }
         state={slice.isEmptySlice ? "empty" : "ready"}
-        emptyMessage="No Stage 2 routed emails match the selected department and priority filters."
+        emptyMessage="No routed sample emails match the selected department and priority filters."
         height={275}
         summaryText={
           !slice.isEmptySlice
-            ? `Stage 2 routed queue showing ${formatInt(slice.totalEmails)} emails across ${formatInt(slice.byCategory.length)} departments (${formatInt(slice.highPriorityCount)} high, ${formatInt(slice.mediumPriorityCount)} medium, ${formatInt(slice.lowPriorityCount)} low priority).`
+            ? `Routed sample queue showing ${formatInt(slice.totalEmails)} emails across ${formatInt(slice.byCategory.length)} departments (${formatInt(slice.highPriorityCount)} high, ${formatInt(slice.mediumPriorityCount)} medium, ${formatInt(slice.lowPriorityCount)} low priority).`
             : undefined
         }
         companionTable={companionTable}
@@ -209,8 +208,8 @@ export function EmailOperationsBand({ slice }: EmailOperationsBandProps) {
                 <CardTitle as="h3">Domain &amp; Attachment Signals</CardTitle>
                 <CardDescription className="mt-1">
                   {activeTab === "domains"
-                    ? "4-way sender domain classification for the active Stage 2 slice."
-                    : "Per-department attachment presence rate in the active Stage 2 slice."}
+                    ? "Sender domain breakdown for the selected emails."
+                    : "Attachment rate by department for the selected emails."}
                 </CardDescription>
               </div>
               {slice.isFiltered ? (
@@ -256,7 +255,7 @@ export function EmailOperationsBand({ slice }: EmailOperationsBandProps) {
                       : "text-fg-secondary hover:text-fg-primary",
                   )}
                 >
-                  Attachments by Dept
+                  Attachments by Department
                 </button>
               </div>
             </div>
@@ -329,8 +328,8 @@ export function EmailOperationsBand({ slice }: EmailOperationsBandProps) {
 
                   <DisclosureBanner
                     variant="info"
-                    title="Allowlist Classification"
-                    description="Classified via explicit internal and spoofed-BEC domain allowlists (not live SPF/DKIM/DMARC verification)."
+                    title="Rule-Based Domain Matching"
+                    description="Matched using known internal and spoofed-domain lists (not live SPF/DKIM/DMARC checks)."
                   />
                 </>
               ) : (
@@ -380,8 +379,8 @@ export function EmailOperationsBand({ slice }: EmailOperationsBandProps) {
 
                   <DisclosureBanner
                     variant="info"
-                    title="Presence Flag Only"
-                    description="Reflects boolean has_attachment presence only; does not prove MIME type, page count, or OCR workload."
+                    title="Attachment Indicator Only"
+                    description="Shows whether an attachment was flagged on the email; does not indicate file type, page count, or processing workload."
                   />
                 </>
               )}
